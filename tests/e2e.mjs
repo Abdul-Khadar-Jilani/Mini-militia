@@ -153,6 +153,23 @@ try {
     check(host.errors.length === 0 && join2.errors.length === 0, 'no page errors ' + host.errors.concat(join2.errors).join('; '));
     await host.context().close(); await join2.context().close();
   }
+  // ------------------------------------------------------------------ 5. optional laptop LAN server (WebSocket relay)
+  console.log('LAN server relay');
+  {
+    const lan = spawn('node', ['server/lan-server.mjs', '3190'], { stdio: 'ignore' });
+    await sleep(1200);
+    const mk = async (n) => { const c = await browser.newContext({ viewport: { width: 1000, height: 560 } }); const p = await c.newPage(); await p.goto('http://localhost:3190/'); await p.waitForSelector('.note.ok', { timeout: 5000 }).catch(() => {}); await p.fill('#pname', n); return p; };
+    const h = await mk('LapHost'); const j = await mk('Phone');
+    check(await h.$('.note.ok') !== null, 'page detects LAN server');
+    await h.click('[data-a=host]'); await h.click('[data-a=go]'); await sleep(800);
+    await j.click('[data-a=join]'); await sleep(1200);
+    check((await h.$eval('.plist', (e) => e.textContent)).includes('Phone'), 'phone joins through relay');
+    await h.click('[data-a=start]');
+    const ok = await j.waitForFunction(() => window.__app.client.state === 'playing' && window.__app.client.me?.alive, null, { timeout: 10000 }).then(() => true, () => false);
+    check(ok, 'match runs over WebSocket relay');
+    await h.context().close(); await j.context().close();
+    lan.kill();
+  }
 } catch (e) {
   failures.push(String(e && e.stack || e));
   console.error(e);

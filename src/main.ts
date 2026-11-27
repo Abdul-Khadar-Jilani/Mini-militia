@@ -14,7 +14,8 @@ import { setVolume, sfx, unlockAudio } from './audio.ts';
 import { MAP_DEFS } from './sim/maps.ts';
 import { initPwa, installHelpHtml } from './pwa.ts';
 import { hostInvite, joinFlow, type PairingHandle } from './ui/pairing.ts';
-import { wsHostAcceptor, wsJoin, lanServerAvailable } from './net/ws.ts';
+import { wsHostAcceptor, wsJoin, lanServerAvailable, lanInfo } from './net/ws.ts';
+import { qrCanvas } from './ui/qr.ts';
 
 type Screen = 'menu' | 'setup' | 'lobby' | 'join' | 'controls' | 'install' | 'none';
 
@@ -195,6 +196,13 @@ class App {
       <ul class="plist">${players.map((pl) => `<li><i class="sw" style="background:${colorHex(pl.color)}"></i>${esc(pl.name)}${pl.host ? ' <small>(host)</small>' : ''}${pl.id === this.client?.pid ? ' <small>(you)</small>' : ''}${isHost && !pl.host ? ` <button class="kick" data-k="${pl.id}">✕</button>` : ''}</li>`).join('')}</ul>
       ${isHost ? `<p class="note">${players.length}/${s?.maxPlayers ?? 6} players. ${this.lan ? 'Friends open this same address on their phone and tap <b>Join game</b>.' : 'Tap <b>Invite player</b> for each friend: they scan your QR code, then you scan theirs.'}</p>` : `<p class="note">Waiting for the host to start the match…</p>`}
     `;
+    const li = lanInfo();
+    if (isHost && this.lan && li) {
+      const url = `http://${li.ips[0] ?? location.hostname}:${li.port}`;
+      const box = h(`<div class="pair" style="margin-top:8px"><p>Friends on the same WiFi/hotspot open <b>${esc(url)}</b> and tap <b>Join game</b>:</p><div class="qr"></div></div>`);
+      box.querySelector('.qr')!.appendChild(qrCanvas(url));
+      el.appendChild(box);
+    }
     el.querySelectorAll<HTMLElement>('.kick').forEach((b) => b.onclick = () => this.host?.kick(Number(b.dataset.k)));
     btns.innerHTML = isHost
       ? `<button data-a="leave">✕ Close</button><button data-a="settings">⚙ Settings</button>${this.lan ? '' : '<button data-a="invite">➕ Invite player</button>'}<button class="primary" data-a="start">Start match ▶</button>`

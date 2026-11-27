@@ -42,6 +42,17 @@ Tips
 - Some guest/public WiFi networks block devices from talking to each other. A phone hotspot always works.
 - Keep the host’s screen on and the game in the foreground – the host runs the match.
 
+## Optional: host from a laptop (LAN server)
+
+A tiny zero-dependency Node server serves the game and relays traffic over WebSocket, so no QR pairing is needed:
+
+```bash
+npx github:Abdul-Khadar-Jilani/Mini-militia      # needs internet the first time
+# or, in a clone:  npm install && npm run lan
+```
+
+It prints the laptop’s LAN address (e.g. `http://192.168.1.20:3000`) and a QR code. Open it on the laptop and tap **Host game**; friends on the same WiFi/hotspot open the same address and tap **Join game**. (Plain http, so the offline-install feature isn’t available in this mode; use the GitHub Pages link for that.) Allow Node through the laptop’s firewall if asked. Port: `PORT=4000 npm run lan`.
+
 ## Controls
 
 **Desktop:** A/D move · W or Space jetpack · S crouch / drop through platforms · mouse aim · click fire · right-click zoom · G grenade · Q swap · E pick up · F melee · R reload · Tab scoreboard · Esc menu
