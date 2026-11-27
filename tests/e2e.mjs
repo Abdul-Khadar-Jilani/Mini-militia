@@ -1,0 +1,163 @@
+// End-to-end tests with Playwright (uses the pre-installed Chromium).
+// Usage: npm run build && npm run test:e2e
+import { spawn } from 'node:child_process';
+import { createRequire } from 'node:module';
+import { mkdirSync } from 'node:fs';
+
+const require = createRequire(import.meta.url);
+const { chromium, devices } = require('playwright');
+const PORT = 4180;
+const URL = `http://localhost:${PORT}/`;
+const OUT = 'test-results';
+mkdirSync(OUT, { recursive: true });
+
+const server = spawn('npx', ['vite', 'preview', '--port', String(PORT), '--strictPort'], { stdio: 'ignore' });
+const failures = [];
+const check = (cond, msg) => { console.log((cond ? '  ✔ ' : '  ✘ ') + msg); if (!cond) failures.push(msg); };
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+
+async function waitServer() {
+  for (let i = 0; i < 50; i++) { try { if ((await fetch(URL)).ok) return; } catch { /* */ } await sleep(200); }
+  throw new Error('preview server did not start');
+}
+
+const browser = await (async () => { await waitServer(); return chromium.launch({ args: ['--use-gl=swiftshader', '--enable-unsafe-swiftshader', '--use-fake-device-for-media-stream', '--use-fake-ui-for-media-stream'] }); })();
+
+async function page(opts = {}, name = 'p') {
+  const ctx = await browser.newContext({ permissions: ['camera'], ...opts });
+  const p = await ctx.newPage();
+  p.errors = [];
+  p.on('pageerror', (e) => p.errors.push(e.message));
+  await p.goto(URL);
+  if (opts.storage) await p.evaluate((s) => { localStorage.setItem('js.profile', s); }, opts.storage);
+  if (opts.storage) await p.reload();
+  await p.fill('#pname', name);
+  return p;
+}
+
+try {
+  // ------------------------------------------------------------------ 1. desktop practice
+  console.log('Desktop practice vs bots');
+  {
+    const p = await page({ viewport: { width: 1280, height: 720 } }, 'Desk');
+    await p.click('[data-a=practice]');
+    await p.click('[data-a=go]');
+    await p.waitForFunction(() => window.__app.client?.latest);
+    await p.mouse.move(1000, 300);
+    await p.keyboard.down('KeyD'); await p.mouse.down();
+    await sleep(1500);
+    await p.mouse.up(); await p.keyboard.up('KeyD');
+    const st = await p.evaluate(() => { const a = window.__app; const me = a.host.world.players.get(a.client.pid); return { tick: a.host.world.tick, n: a.host.world.players.size, mag: me.slots[0].mag, fps: a.game.loop.actualFps }; });
+    check(st.tick > 30, `simulation running (tick ${st.tick})`);
+    check(st.n === 4, `1 human + 3 bots (${st.n})`);
+    check(st.mag < 12, `firing consumed ammo (mag ${st.mag})`);
+    check(p.errors.length === 0, 'no page errors ' + p.errors.join('; '));
+    await p.screenshot({ path: `${OUT}/desktop.png` });
+    await p.context().close();
+  }
+
+  // ------------------------------------------------------------------ 2. mobile touch
+  console.log('Mobile landscape with touch controls');
+  {
+    const p = await page({ ...devices['Pixel 7 landscape'], permissions: [] }, 'Mob');
+    await p.tap('[data-a=practice]');
+    await p.tap('[data-a=go]');
+    await p.waitForFunction(() => window.__app.client?.latest);
+    await sleep(500);
+    const vp = p.viewportSize();
+    const x0 = await p.evaluate(() => window.__app.client.localPos()?.x ?? 0);
+    await p.evaluate(({ width: w, height: h }) => {
+      const fire = (el, type, id, x, y) => el.dispatchEvent(new PointerEvent(type, { pointerId: id, pointerType: 'touch', clientX: x, clientY: y, bubbles: true, cancelable: true }));
+      const L = document.querySelector('.tzone-left'), R = document.querySelector('.tzone-right');
+      fire(L, 'pointerdown', 11, 100, h - 80); fire(L, 'pointermove', 11, 170, h - 80);
+      fire(R, 'pointerdown', 12, w - 150, h - 90); fire(R, 'pointermove', 12, w - 80, h - 90);
+    }, vp);
+    await sleep(1200);
+    const st = await p.evaluate(() => { const a = window.__app; const me = a.host.world.players.get(a.client.pid); return { x: a.client.localPos()?.x ?? 0, mag: me.slots[0].mag, touch: getComputedStyle(document.querySelector('.touch-root')).display, scrollY: window.scrollY }; });
+    check(st.touch !== 'none', 'touch controls visible');
+    check(Math.abs(st.x - x0) > 40, `left stick moves player (${Math.round(x0)} → ${Math.round(st.x)})`);
+    check(st.mag < 12, `right stick past threshold auto-fires (mag ${st.mag})`);
+    await p.screenshot({ path: `${OUT}/mobile.png` });
+    await p.setViewportSize({ width: vp.height, height: vp.width });
+    await sleep(200);
+    check(await p.evaluate(() => getComputedStyle(document.getElementById('rotate')).display !== 'none'), 'portrait shows rotate prompt');
+    check(p.errors.length === 0, 'no page errors ' + p.errors.join('; '));
+    await p.context().close();
+  }
+
+  // ------------------------------------------------------------------ 3. offline
+  console.log('Offline PWA');
+  {
+    const p = await page({ viewport: { width: 900, height: 420 } }, 'Off');
+    await p.evaluate(() => navigator.serviceWorker.ready);
+    await sleep(1000);
+    await p.context().setOffline(true);
+    await p.reload();
+    check(await p.evaluate(() => !!navigator.serviceWorker.controller), 'page served by service worker');
+    await p.click('[data-a=practice]');
+    await p.click('[data-a=go]');
+    await p.waitForFunction(() => window.__app.host?.world?.tick > 30, null, { timeout: 10000 }).then(() => check(true, 'game runs offline'), () => check(false, 'game runs offline'));
+    await p.context().close();
+  }
+
+  // ------------------------------------------------------------------ 4. WebRTC QR pairing (codes pasted programmatically)
+  console.log('LAN multiplayer over WebRTC');
+  {
+    const host = await page({ viewport: { width: 1100, height: 650 } }, 'Hosty');
+    const join = await page({ viewport: { width: 900, height: 420 } }, 'Joiner');
+    const pairOnce = async (j) => {
+      await host.click('[data-a=invite]').catch(async () => { await host.click('.hbtn[data-a=pause]'); await host.click('[data-a=invite]'); });
+      await host.waitForSelector('.code-out', { state: 'attached', timeout: 15000 });
+      const offer = await host.$eval('.code-out', (t) => t.value);
+      await j.click('[data-a=join]');
+      await j.waitForSelector('.code-in', { state: 'attached' });
+      await j.$eval('details', (d) => (d.open = true));
+      await j.fill('.code-in', offer);
+      await j.click('[data-use]');
+      await j.waitForSelector('.code-out', { state: 'attached', timeout: 15000 });
+      const answer = await j.$eval('.code-out', (t) => t.value);
+      await host.$$eval('.pairing details', (ds) => ds.forEach((d) => (d.open = true)));
+      await host.fill('.code-in', answer);
+      await host.click('[data-use]');
+      await host.waitForSelector('[data-done]', { timeout: 20000 });
+      await host.click('[data-done]');
+      return { offer, answer };
+    };
+    await host.click('[data-a=host]');
+    await host.click('[data-a=go]');
+    const { offer, answer } = await pairOnce(join);
+    check(offer.length < 300 && answer.length < 300, `signaling codes are QR-sized (${offer.length}/${answer.length} chars)`);
+    await sleep(300);
+    check((await host.$eval('.plist', (e) => e.textContent)).includes('Joiner'), 'joiner appears in host lobby');
+    await host.click('[data-a=start]');
+    await join.waitForFunction(() => window.__app.client.state === 'playing' && window.__app.client.me?.alive, null, { timeout: 10000 });
+    const x0 = await join.evaluate(() => window.__app.client.localPos().x);
+    await join.keyboard.down('KeyD'); await sleep(1000); await join.keyboard.up('KeyD'); await sleep(400);
+    const r = await join.evaluate(() => { const c = window.__app.client; return { pid: c.pid, x: c.localPos().x, ping: c.ping }; });
+    const hx = await host.evaluate((pid) => window.__app.host.world.players.get(pid).move.x, r.pid);
+    check(Math.abs(r.x - x0) > 50, `joiner moved (${Math.round(x0)} → ${Math.round(r.x)})`);
+    check(Math.abs(hx - r.x) < 4, `host-authoritative position matches prediction (host ${Math.round(hx)} vs client ${Math.round(r.x)})`);
+    await join.screenshot({ path: `${OUT}/joiner.png` });
+    // disconnect + rejoin with the same identity mid-match
+    const storage = await join.evaluate(() => localStorage.getItem('js.profile'));
+    await host.evaluate((pid) => { window.__app.host.world.players.get(pid).kills = 3; }, r.pid);
+    await join.context().close();
+    await host.waitForFunction((pid) => window.__app.host.world.players.get(pid)?.connected === false, r.pid, { timeout: 15000 }).then(() => check(true, 'host notices disconnect'), () => check(false, 'host notices disconnect'));
+    const join2 = await page({ viewport: { width: 900, height: 420 }, storage }, 'Joiner');
+    await host.keyboard.press('Escape');
+    await pairOnce(join2);
+    await join2.waitForFunction(() => window.__app.client.state === 'playing' && window.__app.client.latest, null, { timeout: 10000 });
+    const back = await host.evaluate((pid) => { const p = window.__app.host.world.players.get(pid); return p && { conn: p.connected, kills: p.kills }; }, r.pid);
+    check(!!back && back.conn && back.kills === 3, 'rejoin restores same player and score mid-match');
+    check(host.errors.length === 0 && join2.errors.length === 0, 'no page errors ' + host.errors.concat(join2.errors).join('; '));
+    await host.context().close(); await join2.context().close();
+  }
+} catch (e) {
+  failures.push(String(e && e.stack || e));
+  console.error(e);
+} finally {
+  await browser.close();
+  server.kill();
+}
+console.log(failures.length ? `\n${failures.length} FAILED` : '\nALL PASSED');
+process.exit(failures.length ? 1 : 0);
