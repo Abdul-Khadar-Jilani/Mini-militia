@@ -139,6 +139,8 @@ export function makeMapTextures(scene: Phaser.Scene, m: GameMap) {
     g.beginPath(); g.moveTo(0, 200);
     for (let x = 0; x <= 1024; x += 16) g.lineTo(x, 150 + Math.sin(x / 60 + 2) * 18 + Math.cos(x / 23) * 6);
     g.lineTo(1024, 200); g.fill();
+    // keep the last rows transparent so vertical texture wrapping can't draw a seam at the top
+    g.clearRect(0, 196, 1024, 4);
   });
 }
 

@@ -10,7 +10,8 @@ import { makeMapTextures, makeTextures, tileIndexData } from './textures.ts';
 import type { InputManager } from './input.ts';
 import { type Hud, TEAM_COLORS } from '../ui/hud.ts';
 import { sfx } from '../audio.ts';
-import { colorHex, controls } from '../settings.ts';
+import { colorHex, controls, saveControls } from '../settings.ts';
+import { toast } from '../ui/dom.ts';
 
 export interface GameContext {
   client: ClientSession;
@@ -158,6 +159,7 @@ export class GameScene extends Phaser.Scene {
     input.touch?.setPickup(near);
     const jet = !!local?.m.jetting;
     if (jet !== this.jetSound) { this.jetSound = jet; sfx.jet(jet); }
+    this.autoQuality(dt);
     if (this.fpsEl && this.frame % 20 === 0) this.fpsEl.textContent = `${Math.round(this.game.loop.actualFps)} fps${client.ping ? ' · ' + client.ping + ' ms' : ''}`;
   }
 
@@ -230,6 +232,15 @@ export class GameScene extends Phaser.Scene {
     const me = c.me;
     if (local && me && me.alive) {
       const sl = me.s[me.cur];
+      {
+        const a = this.ctx.input.aim;
+        const sy0 = local.y - (local.m.crouch ? PH_CROUCH : PH) * 0.68;
+        const rx = local.x + Math.cos(a) * 110, ry = sy0 + Math.sin(a) * 110;
+        this.aimLine.lineStyle(2, 0xffffff, 0.7);
+        this.aimLine.strokeCircle(rx, ry, 7);
+        this.aimLine.lineBetween(rx - 11, ry, rx - 4, ry); this.aimLine.lineBetween(rx + 4, ry, rx + 11, ry);
+        this.aimLine.lineBetween(rx, ry - 11, rx, ry - 4); this.aimLine.lineBetween(rx, ry + 4, rx, ry + 11);
+      }
       if (sl && (WEAPON_IDS[sl[0]] === 'sniper' || this.ctx.input.zoom)) {
         const sy = local.y - (local.m.crouch ? PH_CROUCH : PH) * 0.68;
         const a = this.ctx.input.aim;
@@ -362,7 +373,7 @@ export class GameScene extends Phaser.Scene {
         break;
       }
       case 'hurt':
-        if (e.v === c.pid) { this.ctx.hud.hurt(); sfx.hurt(); }
+        if (e.v === c.pid) { this.ctx.hud.hurt(); sfx.hurt(); if (controls.touch !== 'off') navigator.vibrate?.(e.d > 40 ? 60 : 25); }
         else if (e.a === c.pid) sfx.hit();
         this.blood.explode(Math.min(10, 2 + (e.d / 10) | 0), e.x, e.y);
         break;
@@ -432,4 +443,18 @@ export class GameScene extends Phaser.Scene {
   }
 
   private lastDeath: { x: number; y: number } | null = null;
+  private slowT = 0;
+
+  /** Drop the render resolution if the device can't keep up (keeps phones near 60 fps). */
+  private autoQuality(dt: number) {
+    const fps = this.game.loop.actualFps;
+    if (fps < 45 && document.visibilityState === 'visible') this.slowT += dt; else this.slowT = Math.max(0, this.slowT - dt);
+    if (this.slowT > 5 && controls.quality > 0.75 && this.ctx.renderScale() > 0.75) {
+      this.slowT = 0;
+      controls.quality = Math.max(0.75, Math.min(controls.quality, this.ctx.renderScale()) - 0.25);
+      saveControls();
+      window.dispatchEvent(new Event('resize'));
+      toast(`Lowered resolution to keep the game smooth (${controls.quality.toFixed(2)}×). Change it in Controls.`);
+    }
+  }
 }

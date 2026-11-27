@@ -120,7 +120,9 @@ export class Hud {
       this.set('timer', tl >= 0 ? `${Math.floor(tl / 60)}:${String(tl % 60).padStart(2, '0')}` : '∞');
       const lim = c.settings?.killLimit ? ` / ${c.settings.killLimit}` : '';
       if (c.settings?.mode === 'tdm') {
-        this.set('score', `<span style="color:${colorHex(TEAM_COLORS[0])}">${s.ts[0]}</span> : <span style="color:${colorHex(TEAM_COLORS[1])}">${s.ts[1]}</span><small>${lim}</small>`);
+        const myTeam = c.roster.get(c.pid)?.team ?? -1;
+        const tag = myTeam >= 0 ? `<div class="myteam" style="color:${colorHex(TEAM_COLORS[myTeam])}">You are ${TEAM_NAMES[myTeam]}</div>` : '';
+        this.set('score', `<span style="color:${colorHex(TEAM_COLORS[0])}">${TEAM_NAMES[0]} ${s.ts[0]}</span> : <span style="color:${colorHex(TEAM_COLORS[1])}">${s.ts[1]} ${TEAM_NAMES[1]}</span><small>${lim}</small>${tag}`);
       } else {
         const mine = c.roster.get(c.pid);
         let lead = 0;

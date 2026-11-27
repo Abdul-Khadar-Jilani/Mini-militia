@@ -66,12 +66,13 @@ try {
     await sleep(500);
     const vp = p.viewportSize();
     const x0 = await p.evaluate(() => window.__app.client.localPos()?.x ?? 0);
-    await p.evaluate(({ width: w, height: h }) => {
+    const dir = await p.evaluate(() => (window.__app.client.localPos().x < window.__app.client.map.width / 2 ? 1 : -1));
+    await p.evaluate(({ width: w, height: h, dir }) => {
       const fire = (el, type, id, x, y) => el.dispatchEvent(new PointerEvent(type, { pointerId: id, pointerType: 'touch', clientX: x, clientY: y, bubbles: true, cancelable: true }));
       const L = document.querySelector('.tzone-left'), R = document.querySelector('.tzone-right');
-      fire(L, 'pointerdown', 11, 100, h - 80); fire(L, 'pointermove', 11, 170, h - 80);
+      fire(L, 'pointerdown', 11, 150, h - 80); fire(L, 'pointermove', 11, 150 + dir * 70, h - 80);
       fire(R, 'pointerdown', 12, w - 150, h - 90); fire(R, 'pointermove', 12, w - 80, h - 90);
-    }, vp);
+    }, { ...vp, dir });
     await sleep(1200);
     const st = await p.evaluate(() => { const a = window.__app; const me = a.host.world.players.get(a.client.pid); return { x: a.client.localPos()?.x ?? 0, mag: me.slots[0].mag, touch: getComputedStyle(document.querySelector('.touch-root')).display, scrollY: window.scrollY }; });
     check(st.touch !== 'none', 'touch controls visible');

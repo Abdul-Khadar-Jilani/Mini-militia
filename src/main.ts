@@ -46,7 +46,7 @@ class App {
     this.input.onScoreboard = (v) => { if (this.inGame) this.hud.showScoreboard(v); };
     window.addEventListener('resize', () => this.onResize());
     window.addEventListener('orientationchange', () => setTimeout(() => this.onResize(), 200));
-    document.addEventListener('pointerdown', () => unlockAudio(), { capture: true });
+    for (const ev of ['pointerdown', 'touchend', 'click']) document.addEventListener(ev, () => unlockAudio(), { capture: true });
     document.addEventListener('keydown', () => unlockAudio(), { capture: true });
     document.addEventListener('gesturestart', (e) => e.preventDefault());
     document.addEventListener('dblclick', (e) => e.preventDefault());
@@ -295,6 +295,14 @@ class App {
     this.touch.show(isTouchDevice());
     this.inGame = true;
     document.body.classList.add('ingame');
+    if (isTouchDevice() && !localStorage.getItem('js.hint')) {
+      try { localStorage.setItem('js.hint', '1'); } catch { /* */ }
+      const tip = h(`<div class="touch-tip"><div class="tl">◀ ▶ move<br>push ▲ to fly<br>push ▼ crouch / drop</div><div class="tr">aim here<br>push to the edge to fire</div><small>tap to close</small></div>`);
+      document.body.appendChild(tip);
+      const rm = () => tip.remove();
+      tip.addEventListener('pointerdown', rm);
+      setTimeout(rm, 7000);
+    }
     void this.keepAwake();
   }
 

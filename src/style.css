@@ -190,3 +190,14 @@ summary { cursor: pointer; color: var(--muted); }
 .pair video { width: 100%; max-width: 340px; max-height: 52vh; }
 .pair-cols > div { min-width: 0; display: grid; justify-items: center; gap: 6px; }
 .pair p { margin: 4px 0; }
+.myteam { font-size: 11px; }
+.touch-tip { position: fixed; inset: 0; z-index: 35; display: grid; grid-template-columns: 1fr 1fr; align-items: end; padding: 0 8% 18vh; background: rgba(0,0,0,.35); color: #fff; font-weight: 700; text-shadow: 0 1px 3px #000; font-size: 15px; }
+.touch-tip .tr { text-align: right; }
+.touch-tip small { position: absolute; left: 50%; top: 40%; transform: translateX(-50%); opacity: .8; }
+@media (max-width: 760px), (max-height: 400px) {
+  .hud-btns { right: auto; left: calc(10px + var(--safe-l)); top: calc(96px + var(--safe-t)); }
+  body.touch .hud-btns .hbtn { width: 36px; height: 36px; font-size: 15px; }
+  .tbtns { top: calc(50% + 4px); gap: calc(6px * var(--tsize)); }
+  .tbtn { width: calc(44px * var(--tsize)); height: calc(44px * var(--tsize)); font-size: calc(18px * var(--tsize)); }
+  .minimap { width: 120px; }
+}
