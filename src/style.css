@@ -183,3 +183,5 @@ body.touch .hud-btns .hbtn { width: 42px; height: 42px; }
 details { width: 100%; text-align: left; }
 summary { cursor: pointer; color: var(--muted); }
 .panel > .row-btns { position: sticky; bottom: -18px; margin: 14px -22px -18px; padding: 10px 22px; background: rgba(22,27,48,.98); border-top: 1px solid var(--line); }
+.toast.update { display: flex; gap: 10px; align-items: center; }
+.toast.update button { background: var(--accent); color: #000; border: 0; border-radius: 8px; padding: 6px 10px; font-weight: 700; }
