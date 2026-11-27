@@ -1,0 +1,433 @@
+import './style.css';
+import Phaser from 'phaser';
+import { GameScene, type GameContext } from './game/scene.ts';
+import { InputManager } from './game/input.ts';
+import { Hud, scoreboardHtml } from './ui/hud.ts';
+import { TouchControls } from './ui/touch.ts';
+import { HostSession } from './net/host.ts';
+import { ClientSession } from './net/client.ts';
+import { LoopLink, type Link } from './net/transport.ts';
+import { PLAYER_COLORS, colorHex, controls, hostSettings, isTouchDevice, profile, saveHostSettings, saveProfile } from './settings.ts';
+import { renderControlSettings, renderHostSettings } from './ui/settingsForm.ts';
+import { $, esc, h, toast } from './ui/dom.ts';
+import { setVolume, sfx, unlockAudio } from './audio.ts';
+import { MAP_DEFS } from './sim/maps.ts';
+import { initPwa, installHelpHtml } from './pwa.ts';
+import { hostInvite, joinFlow, type PairingHandle } from './ui/pairing.ts';
+import { wsHostAcceptor, wsJoin, lanServerAvailable } from './net/ws.ts';
+
+type Screen = 'menu' | 'setup' | 'lobby' | 'join' | 'controls' | 'install' | 'none';
+
+class App {
+  ui = document.getElementById('ui')!;
+  game: Phaser.Game | null = null;
+  gameReady: Promise<void> | null = null;
+  host: HostSession | null = null;
+  client: ClientSession | null = null;
+  practice = false;
+  input = new InputManager();
+  hud: Hud;
+  touch: TouchControls;
+  overlay: HTMLElement | null = null;
+  pairing: PairingHandle | null = null;
+  wakeLock: any = null;
+  inGame = false;
+  lan = false; // served by the LAN server (WebSocket relay available)
+
+  constructor() {
+    this.hud = new Hud(document.body);
+    this.hud.show(false);
+    this.touch = new TouchControls(document.body);
+    this.touch.show(false);
+    this.input.bindTouch(this.touch);
+    this.hud.onPause = () => this.togglePause();
+    this.hud.onFullscreen = () => toggleFullscreen();
+    this.input.onPause = () => { if (this.inGame) this.togglePause(); };
+    this.input.onScoreboard = (v) => { if (this.inGame) this.hud.showScoreboard(v); };
+    window.addEventListener('resize', () => this.onResize());
+    window.addEventListener('orientationchange', () => setTimeout(() => this.onResize(), 200));
+    document.addEventListener('pointerdown', () => unlockAudio(), { capture: true });
+    document.addEventListener('keydown', () => unlockAudio(), { capture: true });
+    document.addEventListener('gesturestart', (e) => e.preventDefault());
+    document.addEventListener('dblclick', (e) => e.preventDefault());
+    document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible' && this.inGame) void this.keepAwake(); });
+    this.applyControlSettings();
+    this.showScreen('menu');
+    void lanServerAvailable().then((ok) => { this.lan = ok; if (ok && this.screen === 'menu') this.showScreen('menu'); });
+  }
+
+  screen: Screen = 'menu';
+
+  // ------------------------------------------------------------ screens
+  showScreen(s: Screen) {
+    this.screen = s;
+    this.ui.innerHTML = '';
+    this.ui.className = s === 'none' ? '' : 'screen-' + s;
+    if (s === 'none') return;
+    const panel = h(`<div class="panel"></div>`);
+    this.ui.appendChild(panel);
+    if (s === 'menu') this.menu(panel);
+    else if (s === 'setup') this.setup(panel);
+    else if (s === 'controls') this.controlsScreen(panel);
+    else if (s === 'install') this.installScreen(panel);
+    else if (s === 'lobby') this.lobbyScreen(panel);
+    else if (s === 'join') this.joinScreen(panel);
+  }
+
+  private menu(p: HTMLElement) {
+    p.innerHTML = `
+      <div class="logo"><span class="l1">JETPACK</span><span class="l2">SKIRMISH</span></div>
+      <div class="profile">
+        <input id="pname" maxlength="16" value="${esc(profile.name)}" aria-label="Your name" autocomplete="off" spellcheck="false" />
+        <div class="swatches">${PLAYER_COLORS.map((c) => `<button class="sw ${c === profile.color ? 'on' : ''}" data-c="${c}" style="background:${colorHex(c)}" aria-label="colour"></button>`).join('')}</div>
+      </div>
+      <div class="menu-btns">
+        <button class="big" data-a="practice">▶ Practice vs bots</button>
+        <button class="big" data-a="host">📡 Host game</button>
+        <button class="big" data-a="join">🔗 Join game</button>
+      </div>
+      <div class="menu-small">
+        <button data-a="controls">⚙ Controls & settings</button>
+        <button data-a="install">📲 Install / play offline</button>
+        <button data-a="fs" class="fsbtn">⛶ Fullscreen</button>
+      </div>
+      ${this.lan ? `<p class="note ok">LAN server detected – hosting and joining use the laptop relay (no QR needed).</p>` : ''}
+      <p class="foot">Same WiFi or phone hotspot · no internet needed · <span class="offline-state"></span></p>
+    `;
+    const name = $('#pname', p) as HTMLInputElement;
+    name.oninput = () => { profile.name = name.value.trim().slice(0, 16) || 'Player'; saveProfile(); };
+    p.querySelectorAll<HTMLElement>('.sw').forEach((b) => b.onclick = () => {
+      profile.color = Number(b.dataset.c); saveProfile();
+      p.querySelectorAll('.sw').forEach((x) => x.classList.toggle('on', x === b));
+      sfx.click();
+    });
+    if (!document.fullscreenEnabled && !(document as any).webkitFullscreenEnabled) ($('.fsbtn', p).style.display = 'none');
+    p.querySelectorAll<HTMLElement>('button[data-a]').forEach((b) => b.onclick = () => {
+      sfx.click();
+      const a = b.dataset.a;
+      if (a === 'practice') { this.practice = true; this.showScreen('setup'); }
+      else if (a === 'host') { this.practice = false; this.showScreen('setup'); }
+      else if (a === 'join') this.showScreen('join');
+      else if (a === 'controls') this.showScreen('controls');
+      else if (a === 'install') this.showScreen('install');
+      else if (a === 'fs') toggleFullscreen();
+    });
+    const st = $('.offline-state', p);
+    st.textContent = navigator.serviceWorker?.controller ? '✅ ready offline' : 'open once online to enable offline play';
+  }
+
+  private setup(p: HTMLElement) {
+    p.innerHTML = `
+      <h2>${this.practice ? 'Practice vs bots' : 'Host a game'}</h2>
+      <div class="form"></div>
+      <div class="row-btns">
+        <button data-a="back">← Back</button>
+        <button class="primary" data-a="go">${this.practice ? 'Start ▶' : 'Open lobby →'}</button>
+      </div>`;
+    renderHostSettings($('.form', p), hostSettings, () => { saveHostSettings(); this.host?.updateSettings({ ...hostSettings }); });
+    $('[data-a=back]', p).onclick = () => this.showScreen(this.host ? 'lobby' : 'menu');
+    $('[data-a=go]', p).onclick = () => {
+      sfx.click();
+      if (this.host && !this.practice) { this.host.updateSettings({ ...hostSettings }); this.showScreen('lobby'); return; }
+      this.startHost();
+      if (this.practice) this.host!.startMatch();
+      else this.showScreen('lobby');
+    };
+  }
+
+  private controlsScreen(p: HTMLElement) {
+    p.innerHTML = `<h2>Controls & settings</h2><div class="form"></div><div class="row-btns"><button class="primary" data-a="back">Done</button></div>`;
+    renderControlSettings($('.form', p), () => this.applyControlSettings());
+    $('[data-a=back]', p).onclick = () => this.showScreen('menu');
+  }
+
+  private installScreen(p: HTMLElement) {
+    p.innerHTML = `<h2>Install & play offline</h2>${installHelpHtml()}<div class="row-btns"><button class="primary" data-a="back">Done</button></div>`;
+    $('[data-a=back]', p).onclick = () => this.showScreen('menu');
+  }
+
+  // ------------------------------------------------------------ sessions
+  startHost() {
+    this.stopSessions();
+    this.host = new HostSession({ ...hostSettings });
+    const [a, b] = LoopLink.pair();
+    this.host.addLink(a);
+    this.host.onchange = () => { if (this.screen === 'lobby') this.renderLobby(); };
+    this.attachClient(b);
+    if (this.lan && !this.practice) {
+      wsHostAcceptor((link) => this.host?.addLink(link)).then((acc) => { this.wsAcceptorClose = acc; }).catch((e) => toast('LAN relay: ' + e.message));
+    }
+  }
+
+  wsAcceptorClose: (() => void) | null = null;
+
+  attachClient(link: Link) {
+    const c = new ClientSession(link, { cid: profile.cid, name: profile.name, color: profile.color });
+    this.client = c;
+    c.onstate = (s) => {
+      if (this.client !== c) return;
+      if (s === 'playing') this.enterGame();
+      else if (s === 'lobby') { this.exitGameView(); this.showScreen('lobby'); }
+      else if (s === 'closed') {
+        const err = c.error;
+        this.leave();
+        if (err) this.message('Disconnected', err);
+      }
+    };
+    c.onlobby = () => { if (this.screen === 'lobby') this.renderLobby(); };
+  }
+
+  private lobbyScreen(p: HTMLElement) {
+    p.innerHTML = `<h2>Lobby</h2><div class="lobby"></div><div class="row-btns lobby-btns"></div>`;
+    this.renderLobby();
+  }
+
+  renderLobby() {
+    const el = this.ui.querySelector('.lobby');
+    const btns = this.ui.querySelector('.lobby-btns');
+    if (!el || !btns) return;
+    const isHost = !!this.host;
+    const players = isHost ? this.host!.lobby : this.client?.lobbyPlayers ?? [];
+    const s = isHost ? this.host!.settings : this.client?.settings;
+    const mapName = MAP_DEFS.find((m) => m.id === s?.map)?.name ?? '';
+    el.innerHTML = `
+      <div class="lobby-info">${s ? `${s.mode === 'tdm' ? 'Team deathmatch' : 'Free-for-all'} · ${esc(mapName)} · ${s.timeLimit ? s.timeLimit + ' min' : 'no time limit'} · ${s.killLimit ? s.killLimit + ' kills' : 'no kill limit'} · ${s.bots} bots (${s.botDifficulty})` : 'Connecting…'}</div>
+      <ul class="plist">${players.map((pl) => `<li><i class="sw" style="background:${colorHex(pl.color)}"></i>${esc(pl.name)}${pl.host ? ' <small>(host)</small>' : ''}${pl.id === this.client?.pid ? ' <small>(you)</small>' : ''}${isHost && !pl.host ? ` <button class="kick" data-k="${pl.id}">✕</button>` : ''}</li>`).join('')}</ul>
+      ${isHost ? `<p class="note">${players.length}/${s?.maxPlayers ?? 6} players. ${this.lan ? 'Friends open this same address on their phone and tap <b>Join game</b>.' : 'Tap <b>Invite player</b> for each friend: they scan your QR code, then you scan theirs.'}</p>` : `<p class="note">Waiting for the host to start the match…</p>`}
+    `;
+    el.querySelectorAll<HTMLElement>('.kick').forEach((b) => b.onclick = () => this.host?.kick(Number(b.dataset.k)));
+    btns.innerHTML = isHost
+      ? `<button data-a="leave">✕ Close</button><button data-a="settings">⚙ Settings</button>${this.lan ? '' : '<button data-a="invite">➕ Invite player</button>'}<button class="primary" data-a="start">Start match ▶</button>`
+      : `<button data-a="leave">✕ Leave</button>`;
+    btns.querySelectorAll<HTMLElement>('button').forEach((b) => b.onclick = () => {
+      sfx.click();
+      const a = b.dataset.a;
+      if (a === 'leave') { this.leave(); }
+      else if (a === 'settings') { this.practice = false; this.showScreen('setup'); }
+      else if (a === 'invite') this.invite();
+      else if (a === 'start') this.host?.startMatch();
+    });
+  }
+
+  invite() {
+    if (!this.host) return;
+    const host = this.host;
+    this.pairing?.close();
+    this.pairing = hostInvite((link) => { host.addLink(link); }, () => { this.pairing = null; this.renderLobby(); });
+  }
+
+  private joinScreen(p: HTMLElement) {
+    if (this.lan) {
+      p.innerHTML = `<h2>Join game</h2><p class="note">Connecting to the LAN server…</p><div class="row-btns"><button data-a="back">← Back</button></div>`;
+      $('[data-a=back]', p).onclick = () => { this.leave(); };
+      wsJoin().then((link) => { this.attachClient(link); this.showScreen('lobby'); }).catch((e) => this.message('Could not join', e.message));
+      return;
+    }
+    p.innerHTML = `<h2>Join game</h2><div class="pair-host"></div><div class="row-btns"><button data-a="back">← Back</button></div>`;
+    $('[data-a=back]', p).onclick = () => { this.pairing?.close(); this.pairing = null; this.showScreen('menu'); };
+    this.pairing = joinFlow($('.pair-host', p), (link) => {
+      this.pairing = null;
+      this.attachClient(link);
+      this.showScreen('lobby');
+    });
+  }
+
+  // ------------------------------------------------------------ game view
+  private async ensureGame() {
+    if (!this.game) {
+      const rs = this.renderScale();
+      this.game = new Phaser.Game({
+        type: Phaser.AUTO,
+        parent: 'game',
+        width: Math.round(window.innerWidth * rs),
+        height: Math.round(window.innerHeight * rs),
+        transparent: true,
+        scale: { mode: Phaser.Scale.NONE, zoom: 1 / rs },
+        audio: { noAudio: true },
+        input: { keyboard: false, mouse: false, touch: false, gamepad: false },
+        render: { antialias: true, powerPreference: 'high-performance', pixelArt: false },
+        fps: { target: 60, smoothStep: true },
+        banner: false,
+        disableContextMenu: true,
+      });
+      this.gameReady = new Promise((res) => this.game!.events.once('ready', () => res()));
+      this.game.scene.add('game', GameScene, false);
+    }
+    await this.gameReady;
+  }
+
+  renderScale(): number {
+    return Math.max(0.5, Math.min(controls.quality, window.devicePixelRatio || 1));
+  }
+
+  onResize() {
+    if (this.game) {
+      const rs = this.renderScale();
+      this.game.scale.resize(Math.round(window.innerWidth * rs), Math.round(window.innerHeight * rs));
+      this.game.scale.setZoom(1 / rs);
+    }
+    this.touch.resize();
+  }
+
+  async enterGame() {
+    const c = this.client;
+    if (!c) return;
+    this.closeOverlay();
+    this.pairing?.close(); this.pairing = null;
+    this.showScreen('none');
+    await this.ensureGame();
+    if (this.client !== c) return;
+    this.onResize();
+    const ctx: GameContext = {
+      client: c, host: this.host, input: this.input, hud: this.hud,
+      renderScale: () => this.renderScale(),
+      onEnd: (w) => this.showEnd(w),
+    };
+    this.game!.scene.stop('game');
+    this.game!.scene.start('game', ctx);
+    this.input.detach();
+    this.input.attach(document.getElementById('game')!);
+    this.input.enabled = true;
+    this.input.zoom = false;
+    this.touch.setZoomed(false);
+    this.hud.clearFeed();
+    this.hud.show(true);
+    this.touch.show(isTouchDevice());
+    this.inGame = true;
+    document.body.classList.add('ingame');
+    void this.keepAwake();
+  }
+
+  exitGameView() {
+    this.inGame = false;
+    document.body.classList.remove('ingame');
+    this.closeOverlay();
+    this.game?.scene.stop('game');
+    this.input.detach();
+    this.hud.show(false);
+    this.hud.showScoreboard(false);
+    this.touch.show(false);
+    sfx.jet(false);
+    this.wakeLock?.release?.().catch(() => {});
+    this.wakeLock = null;
+  }
+
+  async keepAwake() {
+    try { this.wakeLock = await (navigator as any).wakeLock?.request('screen'); } catch { /* not supported */ }
+  }
+
+  // ------------------------------------------------------------ overlays
+  closeOverlay() {
+    this.overlay?.remove();
+    this.overlay = null;
+    this.input.enabled = true;
+  }
+
+  openOverlay(html: string): HTMLElement {
+    this.closeOverlay();
+    const el = h(`<div class="overlay"><div class="panel">${html}</div></div>`);
+    document.body.appendChild(el);
+    this.overlay = el;
+    return el;
+  }
+
+  togglePause() {
+    if (this.overlay?.classList.contains('pause')) { this.closeOverlay(); return; }
+    if (this.overlay) return;
+    const isHost = !!this.host && !this.practice;
+    const el = this.openOverlay(`
+      <h2>Menu</h2>
+      <div class="menu-btns">
+        <button class="big primary" data-a="resume">Resume</button>
+        ${isHost && !this.lan ? '<button class="big" data-a="invite">➕ Invite player</button>' : ''}
+        <button class="big" data-a="score">🏆 Scoreboard</button>
+        <button class="big" data-a="controls">⚙ Controls</button>
+        <button class="big danger" data-a="leave">${this.host ? 'End game' : 'Leave game'}</button>
+      </div>
+      <p class="note">${this.practice ? 'Practice keeps running while this menu is open.' : 'The match keeps running while this menu is open.'}</p>`);
+    el.classList.add('pause');
+    this.input.enabled = false;
+    el.querySelectorAll<HTMLElement>('button').forEach((b) => b.onclick = () => {
+      sfx.click();
+      const a = b.dataset.a;
+      if (a === 'resume') this.closeOverlay();
+      else if (a === 'invite') { this.closeOverlay(); this.invite(); }
+      else if (a === 'score') { this.closeOverlay(); this.hud.showScoreboard(true); }
+      else if (a === 'controls') {
+        const pnl = el.querySelector('.panel')!;
+        pnl.innerHTML = `<h2>Controls</h2><div class="form"></div><div class="row-btns"><button class="primary" data-a="done">Done</button></div>`;
+        renderControlSettings(pnl.querySelector('.form')!, () => this.applyControlSettings());
+        (pnl.querySelector('[data-a=done]') as HTMLElement).onclick = () => this.closeOverlay();
+      } else if (a === 'leave') this.leave();
+    });
+  }
+
+  showEnd(winner: string) {
+    const c = this.client;
+    if (!c) return;
+    const isHost = !!this.host;
+    const el = this.openOverlay(`
+      <h2 class="winner">🏁 ${esc(winner)}</h2>
+      <div class="scoreboard-inline">${scoreboardHtml(c)}</div>
+      <div class="row-btns">
+        ${isHost ? `<button data-a="leave">${this.practice ? 'Main menu' : 'End game'}</button>${this.practice ? '<button data-a="setup">⚙ Settings</button>' : '<button data-a="lobby">Back to lobby</button>'}<button class="primary" data-a="again">Play again ▶</button>` : `<button data-a="leave">Leave</button><span class="note">Waiting for host…</span>`}
+      </div>`);
+    el.classList.add('end');
+    this.input.enabled = false;
+    // the roster may still be in flight; refresh the table shortly
+    setTimeout(() => { const sb = el.querySelector('.scoreboard-inline'); if (sb && this.client === c) sb.innerHTML = scoreboardHtml(c); }, 400);
+    el.querySelectorAll<HTMLElement>('button').forEach((b) => b.onclick = () => {
+      sfx.click();
+      const a = b.dataset.a;
+      if (a === 'again') this.host?.startMatch();
+      else if (a === 'lobby') this.host?.backToLobby();
+      else if (a === 'setup') { this.exitGameView(); this.showScreen('setup'); }
+      else if (a === 'leave') this.leave();
+    });
+  }
+
+  message(title: string, text: string) {
+    const el = this.openOverlay(`<h2>${esc(title)}</h2><p>${esc(text)}</p><div class="row-btns"><button class="primary">OK</button></div>`);
+    (el.querySelector('button') as HTMLElement).onclick = () => this.closeOverlay();
+  }
+
+  stopSessions() {
+    this.pairing?.close(); this.pairing = null;
+    this.wsAcceptorClose?.(); this.wsAcceptorClose = null;
+    if (this.client) { const c = this.client; this.client = null; c.onstate = null; c.leave(); }
+    if (this.host) { this.host.close(); this.host = null; }
+  }
+
+  leave() {
+    this.exitGameView();
+    this.stopSessions();
+    this.showScreen('menu');
+  }
+
+  applyControlSettings() {
+    setVolume(controls.volume);
+    this.touch.applySettings();
+    if (this.inGame) this.touch.show(isTouchDevice());
+    document.body.classList.toggle('show-fps', controls.showFps);
+    document.body.classList.toggle('touch', isTouchDevice());
+    this.onResize();
+  }
+}
+
+function toggleFullscreen() {
+  const d = document as any;
+  const el = document.documentElement as any;
+  if (d.fullscreenElement || d.webkitFullscreenElement) {
+    (d.exitFullscreen || d.webkitExitFullscreen)?.call(d);
+    return;
+  }
+  const req = el.requestFullscreen || el.webkitRequestFullscreen;
+  if (!req) { toast('Fullscreen is not available here – add the game to your home screen instead.'); return; }
+  Promise.resolve(req.call(el, { navigationUI: 'hide' })).then(() => {
+    (screen.orientation as any)?.lock?.('landscape').catch(() => {});
+  }).catch(() => {});
+}
+
+const app = new App();
+(window as any).__app = app; // handy for automated tests
+initPwa();
