@@ -49,7 +49,7 @@ export class ClientSession {
   onevent: ((e: GameEvent, own: boolean) => void) | null = null;
   onlobby: (() => void) | null = null;
 
-  constructor(link: Link, hello: { cid: string; name: string; color: number }) {
+  constructor(link: Link, hello: { cid: string; name: string; color: number; pw?: string }) {
     this.link = link;
     this.interpDelay = link.kind === 'loop' ? 1.2 : 3;
     link.onmessage = (m) => this.onMessage(m);

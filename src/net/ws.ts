@@ -21,8 +21,17 @@ export async function lanServerAvailable(): Promise<boolean> {
 
 export function lanInfo(): LanInfo | null { return info; }
 
-function wsUrl(role: string) {
-  return `${location.protocol === 'https:' ? 'wss' : 'ws'}://${location.host}/ws?role=${role}`;
+export interface GameMeta { name: string; host: string; mode: 'ffa' | 'tdm'; map: string; players: number; max: number; locked: boolean; playing: boolean }
+export interface GameEntry extends GameMeta { id: number }
+
+export async function listGames(): Promise<GameEntry[]> {
+  const r = await fetch('./games', { cache: 'no-store' });
+  if (!r.ok) throw new Error('LAN server not reachable');
+  return r.json();
+}
+
+function wsUrl(query: string) {
+  return `${location.protocol === 'https:' ? 'wss' : 'ws'}://${location.host}/ws?${query}`;
 }
 
 class WsClientLink implements Link {
@@ -60,25 +69,28 @@ class WsPeerLink implements Link {
   drop() { if (!this.open) return; this.open = false; this.onclose?.(); }
 }
 
-function connect(role: string): Promise<WebSocket> {
+function connect(query: string): Promise<WebSocket> {
   return new Promise((res, rej) => {
-    const ws = new WebSocket(wsUrl(role));
+    const ws = new WebSocket(wsUrl(query));
     const t = setTimeout(() => { ws.close(); rej(new Error('LAN server did not answer.')); }, 5000);
     ws.onopen = () => { clearTimeout(t); res(ws); };
     ws.onerror = () => { clearTimeout(t); rej(new Error('Could not reach the LAN server.')); };
   });
 }
 
-export async function wsJoin(): Promise<Link> {
-  const ws = await connect('client');
+export async function wsJoin(gameId: number): Promise<Link> {
+  const ws = await connect(`role=client&game=${gameId}`);
   const l = new WsClientLink(ws);
   l.open = true;
   return l;
 }
 
-/** Registers as the host; calls onLink for every client that connects. Returns a close function. */
-export async function wsHostAcceptor(onLink: (l: Link) => void): Promise<() => void> {
-  const ws = await connect('host');
+export interface HostAcceptor { close(): void; setMeta(m: GameMeta): void }
+
+/** Registers a game with the LAN server; calls onLink for every client that connects. */
+export async function wsHostAcceptor(onLink: (l: Link) => void, meta: GameMeta): Promise<HostAcceptor> {
+  const ws = await connect(`role=host&name=${encodeURIComponent(meta.name)}`);
+  ws.send(JSON.stringify({ meta }));
   const peers = new Map<number, WsPeerLink>();
   ws.onmessage = (e) => {
     let m: any;
@@ -88,5 +100,8 @@ export async function wsHostAcceptor(onLink: (l: Link) => void): Promise<() => v
     else if (m.from) peers.get(m.from)?.onmessage?.(m.d);
   };
   ws.onclose = () => { for (const p of peers.values()) p.drop(); peers.clear(); };
-  return () => ws.close();
+  return {
+    close: () => ws.close(),
+    setMeta: (m) => { if (ws.readyState === 1) ws.send(JSON.stringify({ meta: m })); },
+  };
 }

@@ -42,16 +42,25 @@ Tips
 - Some guest/public WiFi networks block devices from talking to each other. A phone hotspot always works.
 - Keep the host’s screen on and the game in the foreground – the host runs the match.
 
-## Optional: host from a laptop (LAN server)
+## Game list with a helper device (no QR)
 
-A tiny zero-dependency Node server serves the game and relays traffic over WebSocket, so no QR pairing is needed:
+Browsers can't listen on the network, so an automatic list of hosted games needs one helper device running the game server on the same WiFi/hotspot. Everyone else just uses the browser.
 
-```bash
-npx github:Abdul-Khadar-Jilani/Mini-militia      # needs internet the first time
-# or, in a clone:  npm install && npm run lan
-```
+With a helper running, everyone opens its address (e.g. `http://192.168.43.1:3000`):
+- **Host game:** type a game name and an optional 🔒 password → **Open lobby**.
+- **Join game:** a live list of games (name, host, mode · map, players, in lobby / in match). Tap one; enter the password if locked.
+Several games can run at the same time.
 
-It prints the laptop’s LAN address (e.g. `http://192.168.1.20:3000`) and a QR code. Open it on the laptop and tap **Host game**; friends on the same WiFi/hotspot open the same address and tap **Join game**. (Plain http, so the offline-install feature isn’t available in this mode; use the GitHub Pages link for that.) Allow Node through the laptop’s firewall if asked. Port: `PORT=4000 npm run lan`.
+**Android phone with Termux** (one-time setup needs internet):
+1. Install **Termux** from F-Droid (the Play Store version is outdated).
+2. In Termux: `pkg install nodejs` then
+   `curl -LO https://abdul-khadar-jilani.github.io/Mini-militia/jetpack-lan.mjs`
+3. Each time you play (offline is fine): turn on the hotspot, then in Termux run `node jetpack-lan.mjs`. It prints the address to share, plus a QR code.
+4. On that phone, open `http://localhost:3000` in Chrome to play too. Keep Termux running (notification → *Acquire wakelock*).
+
+**Laptop/PC:** install Node 18+, download the same `jetpack-lan.mjs`, run `node jetpack-lan.mjs` (or in a clone: `npm install && npm run lan`). Allow it through the firewall if asked. Other port: `PORT=4000 node jetpack-lan.mjs`.
+
+Note: helper mode uses plain http, so the offline-install feature isn't used there (the helper serves the game itself).
 
 ## Controls
 

@@ -74,9 +74,9 @@ try {
       fire(R, 'pointerdown', 12, w - 150, h - 90); fire(R, 'pointermove', 12, w - 80, h - 90);
     }, { ...vp, dir });
     await sleep(1200);
-    const st = await p.evaluate(() => { const a = window.__app; const me = a.host.world.players.get(a.client.pid); return { x: a.client.localPos()?.x ?? 0, mag: me.slots[0].mag, touch: getComputedStyle(document.querySelector('.touch-root')).display, scrollY: window.scrollY }; });
+    const st = await p.evaluate(() => { const a = window.__app; const me = a.host.world.players.get(a.client.pid); return { x: a.client.localPos()?.x ?? 0, mx: me.lastInput.mx, mag: me.slots[0].mag, touch: getComputedStyle(document.querySelector('.touch-root')).display, scrollY: window.scrollY }; });
     check(st.touch !== 'none', 'touch controls visible');
-    check(Math.abs(st.x - x0) > 40, `left stick moves player (${Math.round(x0)} → ${Math.round(st.x)})`);
+    check(st.mx * dir > 0.5 && Math.abs(st.x - x0) > 15, `left stick moves player (input ${st.mx.toFixed(2)}, ${Math.round(x0)} → ${Math.round(st.x)})`);
     check(st.mag < 12, `right stick past threshold auto-fires (mag ${st.mag})`);
     await p.screenshot({ path: `${OUT}/mobile.png` });
     await p.setViewportSize({ width: vp.height, height: vp.width });
@@ -153,21 +153,52 @@ try {
     check(host.errors.length === 0 && join2.errors.length === 0, 'no page errors ' + host.errors.concat(join2.errors).join('; '));
     await host.context().close(); await join2.context().close();
   }
-  // ------------------------------------------------------------------ 5. optional laptop LAN server (WebSocket relay)
-  console.log('LAN server relay');
+  // ------------------------------------------------------------------ 5. LAN game server (single-file Termux build): game list + passwords
+  console.log('LAN game server: hosted-games list');
   {
-    const lan = spawn('node', ['server/lan-server.mjs', '3190'], { stdio: 'ignore' });
+    const lan = spawn('node', ['dist/jetpack-lan.mjs', '3190'], { stdio: 'ignore' });
     await sleep(1200);
-    const mk = async (n) => { const c = await browser.newContext({ viewport: { width: 1000, height: 560 } }); const p = await c.newPage(); await p.goto('http://localhost:3190/'); await p.waitForSelector('.note.ok', { timeout: 5000 }).catch(() => {}); await p.fill('#pname', n); return p; };
-    const h = await mk('LapHost'); const j = await mk('Phone');
-    check(await h.$('.note.ok') !== null, 'page detects LAN server');
-    await h.click('[data-a=host]'); await h.click('[data-a=go]'); await sleep(800);
-    await j.click('[data-a=join]'); await sleep(1200);
-    check((await h.$eval('.plist', (e) => e.textContent)).includes('Phone'), 'phone joins through relay');
-    await h.click('[data-a=start]');
+    const mk = async (n) => { const c = await browser.newContext({ viewport: { width: 1000, height: 560 } }); const p = await c.newPage(); p.errors = []; p.on('pageerror', (e) => p.errors.push(e.message)); await p.goto('http://localhost:3190/'); await p.waitForSelector('.note.ok', { timeout: 5000 }).catch(() => {}); await p.fill('#pname', n); return p; };
+    const hostGame = async (p, name, pw) => {
+      await p.click('[data-a=host]');
+      await p.fill('#rname', name); await p.fill('#rpw', pw);
+      await p.click('[data-a=go]');
+    };
+    const h1 = await mk('Ali'); const h2 = await mk('Sara'); const j = await mk('Phone');
+    check(await h1.$('.note.ok') !== null, 'page detects the game server');
+    await hostGame(h1, 'Ali room', '');
+    await hostGame(h2, 'Secret base', 'pw123');
+    await sleep(500);
+    await j.click('[data-a=join]');
+    await j.waitForSelector('.glist .game', { timeout: 5000 });
+    await sleep(1800);
+    const items = await j.$$eval('.glist .game', (els) => els.map((e) => e.textContent.replace(/\s+/g, ' ').trim()));
+    check(items.length === 2, `both hosted games listed (${items.length})`);
+    check(items.some((t) => t.includes('Secret base 🔒') && t.includes('Host: Sara')), 'list shows name, host and lock: ' + items.join(' | '));
+    check(items.some((t) => t.includes('Free-for-all') && /1\/\d/.test(t)), 'list shows mode, map and players');
+    // wrong password
+    j.once('dialog', (d) => d.accept('nope'));
+    await j.click('.game[data-name="Secret base"]');
+    await j.waitForSelector('.overlay', { timeout: 5000 });
+    check((await j.$eval('.overlay', (e) => e.textContent)).includes('Wrong password'), 'wrong password is rejected');
+    await j.click('.overlay button');
+    // right password
+    await j.click('[data-a=join]');
+    await j.waitForSelector('.glist .game', { timeout: 5000 });
+    j.once('dialog', (d) => d.accept('pw123'));
+    await j.click('.game[data-name="Secret base"]');
+    await sleep(1200);
+    check((await h2.$eval('.plist', (e) => e.textContent)).includes('Phone'), 'correct password joins the locked game');
+    await h2.click('[data-a=start]');
     const ok = await j.waitForFunction(() => window.__app.client.state === 'playing' && window.__app.client.me?.alive, null, { timeout: 10000 }).then(() => true, () => false);
-    check(ok, 'match runs over WebSocket relay');
-    await h.context().close(); await j.context().close();
+    check(ok, 'match runs over the game server');
+    const games = await (await fetch('http://localhost:3190/games')).json();
+    check(games.find((g) => g.name === 'Secret base')?.players === 2 && games.find((g) => g.name === 'Secret base')?.playing, 'list updates players and "in match"');
+    await h1.context().close();
+    await sleep(500);
+    check((await (await fetch('http://localhost:3190/games')).json()).length === 1, 'closed game disappears from the list');
+    check(h2.errors.length + j.errors.length === 0, 'no page errors');
+    await h2.context().close(); await j.context().close();
     lan.kill();
   }
 } catch (e) {

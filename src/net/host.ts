@@ -29,6 +29,8 @@ export class HostSession {
   private rosterTimer = 0;
   private disconnected = new Map<number, number>(); // pid -> time of disconnect
   onchange: (() => void) | null = null;
+  /** optional room password (LAN server games); never sent to clients */
+  password = '';
 
   constructor(settings: MatchSettings) {
     this.settings = settings;
@@ -54,7 +56,12 @@ export class HostSession {
     };
   }
 
-  private handleHello(link: Link, msg: { cid: string; name: string; color: number }): Peer | null {
+  private handleHello(link: Link, msg: { cid: string; name: string; color: number; pw?: string }): Peer | null {
+    if (this.password && link.kind !== 'loop' && String(msg.pw ?? '') !== this.password) {
+      link.send(JSON.stringify({ t: 'err', msg: 'Wrong password.' }), true);
+      setTimeout(() => link.close(), 300);
+      return null;
+    }
     const name = String(msg.name || 'Player').slice(0, 16);
     const color = Number(msg.color) | 0;
     const cid = String(msg.cid || Math.random());

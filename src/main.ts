@@ -7,14 +7,14 @@ import { TouchControls } from './ui/touch.ts';
 import { HostSession } from './net/host.ts';
 import { ClientSession } from './net/client.ts';
 import { LoopLink, type Link } from './net/transport.ts';
-import { PLAYER_COLORS, colorHex, controls, hostSettings, isTouchDevice, profile, saveHostSettings, saveProfile } from './settings.ts';
+import { PLAYER_COLORS, colorHex, controls, hostSettings, isTouchDevice, profile, room, saveHostSettings, saveProfile, saveRoom } from './settings.ts';
 import { renderControlSettings, renderHostSettings } from './ui/settingsForm.ts';
 import { $, esc, h, toast } from './ui/dom.ts';
 import { setVolume, sfx, unlockAudio } from './audio.ts';
 import { MAP_DEFS } from './sim/maps.ts';
 import { initPwa, installHelpHtml } from './pwa.ts';
 import { hostInvite, joinFlow, type PairingHandle } from './ui/pairing.ts';
-import { wsHostAcceptor, wsJoin, lanServerAvailable, lanInfo } from './net/ws.ts';
+import { wsHostAcceptor, wsJoin, lanServerAvailable, lanInfo, listGames, type HostAcceptor, type GameMeta } from './net/ws.ts';
 import { qrCanvas } from './ui/qr.ts';
 
 type Screen = 'menu' | 'setup' | 'lobby' | 'join' | 'controls' | 'install' | 'none';
@@ -92,7 +92,7 @@ class App {
         <button data-a="install">📲 Install / play offline</button>
         <button data-a="fs" class="fsbtn">⛶ Fullscreen</button>
       </div>
-      ${this.lan ? `<p class="note ok">LAN server detected – hosting and joining use the laptop relay (no QR needed).</p>` : ''}
+      ${this.lan ? `<p class="note ok">📶 Game server found – hosted games appear in <b>Join game</b>.</p>` : ''}
       <p class="foot">Same WiFi or phone hotspot · no internet needed · <span class="offline-state"></span></p>
     `;
     const name = $('#pname', p) as HTMLInputElement;
@@ -120,12 +120,21 @@ class App {
   private setup(p: HTMLElement) {
     p.innerHTML = `
       <h2>${this.practice ? 'Practice vs bots' : 'Host a game'}</h2>
-      <div class="form"></div>
+      ${!this.practice && this.lan ? `<div class="form room-form">
+        <div class="field"><label>Game name</label><input class="txt" id="rname" maxlength="32" placeholder="${esc(profile.name)}'s game" value="${esc(room.name)}" autocomplete="off"></div>
+        <div class="field"><label>Password (optional) 🔒</label><input class="txt" id="rpw" maxlength="24" placeholder="none" value="${esc(room.password)}" autocomplete="off"></div>
+      </div>` : ''}
+      <div class="form main-form"></div>
       <div class="row-btns">
         <button data-a="back">← Back</button>
         <button class="primary" data-a="go">${this.practice ? 'Start ▶' : 'Open lobby →'}</button>
       </div>`;
-    renderHostSettings($('.form', p), hostSettings, () => { saveHostSettings(); this.host?.updateSettings({ ...hostSettings }); });
+    renderHostSettings($('.main-form', p), hostSettings, () => { saveHostSettings(); this.host?.updateSettings({ ...hostSettings }); this.pushMeta(); });
+    const rn = p.querySelector('#rname') as HTMLInputElement | null, rp = p.querySelector('#rpw') as HTMLInputElement | null;
+    if (rn && rp) {
+      const upd = () => { room.name = rn.value.trim(); room.password = rp.value; saveRoom(); if (this.host) this.host.password = room.password; this.pushMeta(); };
+      rn.oninput = upd; rp.oninput = upd;
+    }
     $('[data-a=back]', p).onclick = () => this.showScreen(this.host ? 'lobby' : 'menu');
     $('[data-a=go]', p).onclick = () => {
       sfx.click();
@@ -153,17 +162,30 @@ class App {
     this.host = new HostSession({ ...hostSettings });
     const [a, b] = LoopLink.pair();
     this.host.addLink(a);
-    this.host.onchange = () => { if (this.screen === 'lobby') this.renderLobby(); };
+    this.host.onchange = () => { if (this.screen === 'lobby') this.renderLobby(); this.pushMeta(); };
     this.attachClient(b);
     if (this.lan && !this.practice) {
-      wsHostAcceptor((link) => this.host?.addLink(link)).then((acc) => { this.wsAcceptorClose = acc; }).catch((e) => toast('LAN relay: ' + e.message));
+      this.host.password = room.password;
+      wsHostAcceptor((link) => this.host?.addLink(link), this.meta()).then((acc) => { this.acceptor = acc; this.pushMeta(); }).catch((e) => toast('Game server: ' + e.message));
     }
   }
 
-  wsAcceptorClose: (() => void) | null = null;
+  acceptor: HostAcceptor | null = null;
 
-  attachClient(link: Link) {
-    const c = new ClientSession(link, { cid: profile.cid, name: profile.name, color: profile.color });
+  meta(): GameMeta {
+    const h = this.host;
+    const s = h?.settings ?? hostSettings;
+    return {
+      name: room.name || `${profile.name}'s game`, host: profile.name, mode: s.mode,
+      map: MAP_DEFS.find((m) => m.id === s.map)?.name ?? s.map,
+      players: h ? h.lobby.length : 1, max: s.maxPlayers, locked: !!room.password, playing: h?.phase === 'playing',
+    };
+  }
+
+  pushMeta() { if (this.host && this.acceptor) this.acceptor.setMeta(this.meta()); }
+
+  attachClient(link: Link, pw?: string) {
+    const c = new ClientSession(link, { cid: profile.cid, name: profile.name, color: profile.color, pw });
     this.client = c;
     c.onstate = (s) => {
       if (this.client !== c) return;
@@ -194,12 +216,12 @@ class App {
     el.innerHTML = `
       <div class="lobby-info">${s ? `${s.mode === 'tdm' ? 'Team deathmatch' : 'Free-for-all'} · ${esc(mapName)} · ${s.timeLimit ? s.timeLimit + ' min' : 'no time limit'} · ${s.killLimit ? s.killLimit + ' kills' : 'no kill limit'} · ${s.bots} bots (${s.botDifficulty})` : 'Connecting…'}</div>
       <ul class="plist">${players.map((pl) => `<li><i class="sw" style="background:${colorHex(pl.color)}"></i>${esc(pl.name)}${pl.host ? ' <small>(host)</small>' : ''}${pl.id === this.client?.pid ? ' <small>(you)</small>' : ''}${isHost && !pl.host ? ` <button class="kick" data-k="${pl.id}">✕</button>` : ''}</li>`).join('')}</ul>
-      ${isHost ? `<p class="note">${players.length}/${s?.maxPlayers ?? 6} players. ${this.lan ? 'Friends open this same address on their phone and tap <b>Join game</b>.' : 'Tap <b>Invite player</b> for each friend: they scan your QR code, then you scan theirs.'}</p>` : `<p class="note">Waiting for the host to start the match…</p>`}
+      ${isHost ? `<p class="note">${players.length}/${s?.maxPlayers ?? 6} players. ${this.lan ? `Your game <b>${esc(this.meta().name)}</b>${room.password ? ' 🔒' : ''} is listed. Friends open the address below, tap <b>Join game</b> and pick it.` : 'Tap <b>Invite player</b> for each friend: they scan your QR code, then you scan theirs.'}</p>` : `<p class="note">Waiting for the host to start the match…</p>`}
     `;
     const li = lanInfo();
     if (isHost && this.lan && li) {
       const url = `http://${li.ips[0] ?? location.hostname}:${li.port}`;
-      const box = h(`<div class="pair" style="margin-top:8px"><p>Friends on the same WiFi/hotspot open <b>${esc(url)}</b> and tap <b>Join game</b>:</p><div class="qr"></div></div>`);
+      const box = h(`<div class="pair" style="margin-top:8px"><p>Address for friends on the same WiFi/hotspot: <b>${esc(url)}</b></p><div class="qr"></div></div>`);
       box.querySelector('.qr')!.appendChild(qrCanvas(url));
       el.appendChild(box);
     }
@@ -226,9 +248,40 @@ class App {
 
   private joinScreen(p: HTMLElement) {
     if (this.lan) {
-      p.innerHTML = `<h2>Join game</h2><p class="note">Connecting to the LAN server…</p><div class="row-btns"><button data-a="back">← Back</button></div>`;
-      $('[data-a=back]', p).onclick = () => { this.leave(); };
-      wsJoin().then((link) => { this.attachClient(link); this.showScreen('lobby'); }).catch((e) => this.message('Could not join', e.message));
+      p.innerHTML = `<h2>Join game</h2><ul class="glist"><li class="note">Looking for games…</li></ul><p class="note">Games hosted on this network appear here automatically.</p><div class="row-btns"><button data-a="back">← Back</button></div>`;
+      let alive = true;
+      $('[data-a=back]', p).onclick = () => { alive = false; this.showScreen('menu'); };
+      const list = $('.glist', p);
+      const join = async (id: number, locked: boolean, name: string) => {
+        let pw: string | undefined;
+        if (locked) {
+          const v = prompt(`Password for "${name}"`);
+          if (v === null) return;
+          pw = v;
+        }
+        alive = false;
+        try {
+          const link = await wsJoin(id);
+          this.attachClient(link, pw);
+          this.showScreen('lobby');
+        } catch (e) { this.showScreen('join'); this.message('Could not join', (e as Error).message); }
+      };
+      const refresh = async () => {
+        if (!alive || this.screen !== 'join' || !list.isConnected) return;
+        try {
+          const games = await listGames();
+          if (!alive || !list.isConnected) return;
+          list.innerHTML = games.length ? games.map((g) => `
+            <li><button class="game" data-id="${g.id}" data-locked="${g.locked ? 1 : 0}" data-name="${esc(g.name)}" ${g.players >= g.max ? 'disabled' : ''}>
+              <b>${esc(g.name)}${g.locked ? ' 🔒' : ''}</b>
+              <span>Host: ${esc(g.host)} · ${g.mode === 'tdm' ? 'Team DM' : 'Free-for-all'} · ${esc(g.map)}</span>
+              <span class="gp">${g.players}/${g.max}${g.playing ? ' · in match' : ' · in lobby'}</span>
+            </button></li>`).join('') : '<li class="note">No games yet. Ask a friend to tap <b>Host game</b> → <b>Open lobby</b>.</li>';
+          list.querySelectorAll<HTMLElement>('.game').forEach((b) => b.onclick = () => { sfx.click(); void join(Number(b.dataset.id), b.dataset.locked === '1', b.dataset.name ?? ''); });
+        } catch { list.innerHTML = '<li class="note">Lost contact with the game server.</li>'; }
+        setTimeout(refresh, 1500);
+      };
+      void refresh();
       return;
     }
     p.innerHTML = `<h2>Join game</h2><div class="pair-host"></div><div class="row-btns"><button data-a="back">← Back</button></div>`;
@@ -409,7 +462,7 @@ class App {
 
   stopSessions() {
     this.pairing?.close(); this.pairing = null;
-    this.wsAcceptorClose?.(); this.wsAcceptorClose = null;
+    this.acceptor?.close(); this.acceptor = null;
     if (this.client) { const c = this.client; this.client = null; c.onstate = null; c.leave(); }
     if (this.host) { this.host.close(); this.host = null; }
   }

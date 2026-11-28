@@ -1,11 +1,13 @@
 #!/usr/bin/env node
-// Jetpack Skirmish LAN server: serves the built game and relays game traffic over WebSocket,
-// so a laptop can host and phones just open http://<laptop-ip>:3000. No dependencies.
+// Jetpack Skirmish LAN server: serves the game, keeps a list of hosted games and relays game
+// traffic over WebSocket. Runs on a laptop or on an Android phone in Termux. No dependencies.
+// The single-file build (dist/jetpack-lan.mjs) embeds the whole game, see scripts/bundle-lan.mjs.
 import http from 'node:http';
 import { createHash } from 'node:crypto';
 import { readFile, stat } from 'node:fs/promises';
 import { existsSync } from 'node:fs';
 import { networkInterfaces } from 'node:os';
+import { execSync } from 'node:child_process';
 import { dirname, extname, join, normalize } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { createRequire } from 'node:module';
@@ -13,9 +15,10 @@ import { spawnSync } from 'node:child_process';
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..');
 const DIST = join(ROOT, 'dist');
-const PORT = Number(process.env.PORT || process.argv.find((a) => /^\d+$/.test(a)) || 3000);
+const PORT = Number(process.env.PORT || process.argv.slice(2).find((a) => /^\d+$/.test(a)) || 3000);
+const EMBED = globalThis.__JS_EMBED || null; // { '/path': base64 } in the single-file build
 
-if (!existsSync(join(DIST, 'index.html'))) {
+if (!EMBED && !existsSync(join(DIST, 'index.html'))) {
   console.log('Building the game first (one time)…');
   const r = spawnSync('npx', ['vite', 'build'], { cwd: ROOT, stdio: 'inherit', shell: process.platform === 'win32' });
   if (r.status !== 0 || !existsSync(join(DIST, 'index.html'))) { console.error('Build failed. Run "npm install" then "npm run build".'); process.exit(1); }
@@ -25,7 +28,18 @@ const MIME = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript', '.
 
 function lanIps() {
   const out = [];
-  for (const list of Object.values(networkInterfaces())) for (const a of list || []) if (a.family === 'IPv4' && !a.internal) out.push(a.address);
+  try {
+    for (const list of Object.values(networkInterfaces())) for (const a of list || []) if (a.family === 'IPv4' && !a.internal) out.push(a.address);
+  } catch {
+    // Android/Termux may forbid interface listing; fall back to the ip/ifconfig tools
+    for (const cmd of ['ip -4 -o addr show', 'ifconfig']) {
+      try {
+        const txt = execSync(cmd, { stdio: ['ignore', 'pipe', 'ignore'] }).toString();
+        for (const m of txt.matchAll(/inet (?:addr:)?(\d+\.\d+\.\d+\.\d+)/g)) if (!m[1].startsWith('127.')) out.push(m[1]);
+        if (out.length) break;
+      } catch { /* try next */ }
+    }
+  }
   // private ranges first
   return out.sort((a, b) => (/^(192\.168|10\.|172\.)/.test(b) ? 1 : 0) - (/^(192\.168|10\.|172\.)/.test(a) ? 1 : 0));
 }
@@ -34,11 +48,23 @@ const server = http.createServer(async (req, res) => {
   const url = new URL(req.url, 'http://x');
   if (url.pathname === '/lan-info') {
     res.writeHead(200, { 'content-type': 'application/json', 'cache-control': 'no-store' });
-    res.end(JSON.stringify({ lan: true, ips: lanIps(), port: PORT, host: !!host }));
+    res.end(JSON.stringify({ lan: true, ips: lanIps(), port: PORT }));
+    return;
+  }
+  if (url.pathname === '/games') {
+    res.writeHead(200, { 'content-type': 'application/json', 'cache-control': 'no-store' });
+    res.end(JSON.stringify([...games.values()].map((g) => ({ id: g.id, ...g.meta, players: g.meta.players ?? 1 }))));
     return;
   }
   let p = decodeURIComponent(url.pathname);
   if (p.endsWith('/')) p += 'index.html';
+  if (EMBED) {
+    const b64 = EMBED[p];
+    if (!b64) { res.writeHead(404); res.end('not found'); return; }
+    res.writeHead(200, { 'content-type': MIME[extname(p)] || 'application/octet-stream', 'cache-control': p.includes('/assets/') ? 'max-age=31536000' : 'no-cache' });
+    res.end(Buffer.from(b64, 'base64'));
+    return;
+  }
   const file = normalize(join(DIST, p));
   if (!file.startsWith(DIST)) { res.writeHead(403); res.end(); return; }
   try {
@@ -107,10 +133,20 @@ class Ws {
   end() { if (this.closed) return; this.closed = true; this.onclose?.(); }
 }
 
-// ------------------------------------------------------------------ relay (one host, many clients)
-let host = null;
-const clients = new Map();
-let nextId = 1;
+// ------------------------------------------------------------------ games registry + relay
+// Each host phone/laptop registers one game. Clients pick a game from /games and connect to it.
+const games = new Map(); // id -> { id, ws, meta, clients: Map<cid, Ws> }
+let nextGame = 1;
+let nextClient = 1;
+
+function cleanMeta(m) {
+  const str = (v, n) => String(v ?? '').slice(0, n);
+  return {
+    name: str(m.name, 32) || 'Game', host: str(m.host, 16), mode: m.mode === 'tdm' ? 'tdm' : 'ffa', map: str(m.map, 24),
+    players: Math.max(0, Math.min(99, Number(m.players) | 0)), max: Math.max(1, Math.min(99, Number(m.max) | 0)),
+    locked: !!m.locked, playing: !!m.playing,
+  };
+}
 
 server.on('upgrade', (req, socket) => {
   const url = new URL(req.url, 'http://x');
@@ -120,37 +156,37 @@ server.on('upgrade', (req, socket) => {
   socket.write(`HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Accept: ${accept}\r\n\r\n`);
   const ws = new Ws(socket);
   if (url.searchParams.get('role') === 'host') {
-    if (host) host.close();
-    host = ws;
-    console.log('Host connected');
-    for (const id of clients.keys()) ws.send(JSON.stringify({ join: id }));
+    const g = { id: nextGame++, ws, meta: cleanMeta({ name: url.searchParams.get('name') || 'Game' }), clients: new Map() };
+    games.set(g.id, g);
+    ws.send(JSON.stringify({ game: g.id }));
+    console.log(`Game #${g.id} opened`);
     ws.onmessage = (m) => {
       let msg; try { msg = JSON.parse(m); } catch { return; }
-      const c = clients.get(msg.to);
+      if (msg.meta) { g.meta = cleanMeta(msg.meta); return; }
+      const c = g.clients.get(msg.to);
       if (!c) return;
       if (msg.kick) c.close(); else if (typeof msg.d === 'string') c.send(msg.d);
     };
     ws.onclose = () => {
-      if (host !== ws) return;
-      host = null;
-      console.log('Host left');
-      for (const c of clients.values()) { c.send(JSON.stringify({ t: 'err', msg: 'Host left the game.' })); c.close(); }
-      clients.clear();
+      games.delete(g.id);
+      console.log(`Game #${g.id} "${g.meta.name}" closed`);
+      for (const c of g.clients.values()) { c.send(JSON.stringify({ t: 'err', msg: 'The host closed the game.' })); c.close(); }
+      g.clients.clear();
     };
   } else {
-    if (!host) { ws.send(JSON.stringify({ t: 'err', msg: 'No game is hosted yet. Ask the host to tap "Host game" first.' })); setTimeout(() => ws.close(), 200); return; }
-    const id = nextId++;
-    clients.set(id, ws);
-    host.send(JSON.stringify({ join: id }));
-    console.log(`Player connected (#${id})`);
-    ws.onmessage = (m) => host?.send(JSON.stringify({ from: id, d: m }));
-    ws.onclose = () => { clients.delete(id); host?.send(JSON.stringify({ leave: id })); };
+    const g = games.get(Number(url.searchParams.get('game')));
+    if (!g) { ws.send(JSON.stringify({ t: 'err', msg: 'That game is no longer available.' })); setTimeout(() => ws.close(), 200); return; }
+    const id = nextClient++;
+    g.clients.set(id, ws);
+    g.ws.send(JSON.stringify({ join: id }));
+    ws.onmessage = (m) => { if (!g.ws.closed) g.ws.send(JSON.stringify({ from: id, d: m })); };
+    ws.onclose = () => { g.clients.delete(id); if (!g.ws.closed) g.ws.send(JSON.stringify({ leave: id })); };
   }
 });
 
 function terminalQr(text) {
   try {
-    const qrcode = createRequire(import.meta.url)('qrcode-generator');
+    const qrcode = globalThis.__JS_QR || createRequire(import.meta.url)('qrcode-generator');
     const qr = qrcode(0, 'L'); qr.addData(text); qr.make();
     const n = qr.getModuleCount();
     const dark = (r, c) => r >= 0 && c >= 0 && r < n && c < n && qr.isDark(r, c);
@@ -171,10 +207,11 @@ server.listen(PORT, '0.0.0.0', () => {
   const ips = lanIps();
   const url = `http://${ips[0] || 'localhost'}:${PORT}`;
   console.log('\n  Jetpack Skirmish LAN server is running\n');
-  console.log(`  On this computer:   http://localhost:${PORT}`);
-  for (const ip of ips) console.log(`  On phones (same WiFi/hotspot):  http://${ip}:${PORT}`);
-  console.log('\n  Scan with a phone camera:\n');
-  console.log(terminalQr(url));
-  console.log('\n  1) Open the address on this computer (or any device) and tap "Host game".');
-  console.log('  2) Everyone else opens the same address and taps "Join game".\n');
+  console.log(`  On this device:   http://localhost:${PORT}`);
+  for (const ip of ips) console.log(`  On other phones (same WiFi/hotspot):  http://${ip}:${PORT}`);
+  if (!ips.length) console.log('  Could not read this device\'s network address. On Android: Settings → About phone → Status → IP address (or the hotspot settings).');
+  if (ips.length) { console.log('\n  Other phones can scan this:\n'); console.log(terminalQr(url)); }
+  console.log('\n  Everyone opens the address, taps "Host game" or "Join game" and picks a game from the list.');
+  console.log('  Keep this running (Termux: pull down the notification → "Acquire wakelock"). Ctrl+C to stop.\n');
 });
+server.on('error', (e) => { console.error(e.code === 'EADDRINUSE' ? `Port ${PORT} is busy – try: PORT=3001 node ${process.argv[1]}` : e.message); process.exit(1); });

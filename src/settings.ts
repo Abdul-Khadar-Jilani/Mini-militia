@@ -35,6 +35,9 @@ export const profile: Profile = load('js.profile', { name: 'Player' + Math.floor
 export const controls: ControlSettings = load('js.controls', DEFAULT_CONTROLS);
 export const hostSettings: MatchSettings = sanitizeSettings(load('js.host', DEFAULT_SETTINGS));
 
+export const room: { name: string; password: string } = load('js.room', { name: '', password: '' });
+export function saveRoom() { save('js.room', room); }
+
 export function saveProfile() { save('js.profile', profile); }
 export function saveControls() { save('js.controls', controls); }
 export function saveHostSettings() { save('js.host', hostSettings); }
