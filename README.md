@@ -51,7 +51,15 @@ With a helper running, everyone opens its address (e.g. `http://192.168.43.1:300
 - **Join game:** a live list of games (name, host, mode · map, players, in lobby / in match). Tap one; enter the password if locked.
 Several games can run at the same time.
 
-**Android phone with Termux** (one-time setup needs internet):
+**Android helper app (easiest):**
+1. On ONE Android phone (usually the one sharing its hotspot), with internet, download
+   https://abdul-khadar-jilani.github.io/Mini-militia/jetpack-helper.apk and install it
+   (Android asks to allow “Install unknown apps” for your browser – allow it once).
+2. To play (offline is fine): turn on the hotspot, open **Jetpack Skirmish Helper**, tap **Start server**.
+   It shows the address (e.g. `http://192.168.43.1:3000`) and a QR code, and keeps running in the background.
+3. Everyone else (Android or iPhone) joins the hotspot and opens that address. Tap **Play on this phone** in the app to play on the helper phone too.
+
+**Android phone with Termux** (alternative, one-time setup needs internet):
 1. Install **Termux** from F-Droid (the Play Store version is outdated).
 2. In Termux: `pkg install nodejs` then
    `curl -LO https://abdul-khadar-jilani.github.io/Mini-militia/jetpack-lan.mjs`
