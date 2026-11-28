@@ -70,6 +70,12 @@ export function installHelpHtml(): string {
         <li>Launch it from the home screen icon (fullscreen, offline).</li>
       </ol></div>
     </div>
+    <h3 style="color:var(--accent);margin:14px 0 4px">Game list without QR codes (Android helper app)</h3>
+    <ol class="steps">
+      <li>On ONE Android phone (usually the hotspot phone) <a href="./jetpack-helper.apk" download style="color:var(--accent2)">download the helper app (APK)</a> and install it (allow “Install unknown apps” for your browser when asked).</li>
+      <li>Open <b>Jetpack Skirmish Helper</b> → <b>Start server</b>. It shows an address like <b>http://192.168.43.1:3000</b> and a QR code.</li>
+      <li>Everyone (Android or iPhone) joins that WiFi/hotspot and opens the address in the browser: hosted games appear in <b>Join game</b>.</li>
+    </ol>
     <p class="note">Everyone who wants to play needs to do this once with internet. After that, turn on a hotspot or join the same WiFi – no mobile data needed.</p>`;
 }
 

@@ -27,6 +27,25 @@ jobs:
       - name: Headless bot simulation test
         run: npm run test:sim
       - run: npm run build
+
+      # ---- Android helper app (game server on a phone), published as dist/jetpack-helper.apk
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 17
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: 8.14.3
+      - name: Build Android helper APK
+        run: |
+          rm -rf android/app/src/main/assets/www
+          mkdir -p android/app/src/main/assets/www
+          cp -r dist/. android/app/src/main/assets/www/
+          rm -f android/app/src/main/assets/www/jetpack-lan.mjs
+          cd android
+          gradle assembleRelease --no-daemon -PversionCode=${{ github.run_number }}
+          cp app/build/outputs/apk/release/app-release.apk ../dist/jetpack-helper.apk
+          ls -la ../dist/jetpack-helper.apk
       - uses: actions/upload-pages-artifact@v3
         with:
           path: dist

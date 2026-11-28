@@ -284,7 +284,7 @@ class App {
       void refresh();
       return;
     }
-    p.innerHTML = `<h2>Join game</h2><div class="pair-host"></div><div class="row-btns"><button data-a="back">← Back</button></div>`;
+    p.innerHTML = `<h2>Join game</h2><p class="note">📶 For a tap-to-join game list, open the address shown in the <b>Jetpack Skirmish Helper</b> app (e.g. http://192.168.43.1:3000) instead. Without the helper, pair with QR codes:</p><div class="pair-host"></div><div class="row-btns"><button data-a="back">← Back</button></div>`;
     $('[data-a=back]', p).onclick = () => { this.pairing?.close(); this.pairing = null; this.showScreen('menu'); };
     this.pairing = joinFlow($('.pair-host', p), (link) => {
       this.pairing = null;

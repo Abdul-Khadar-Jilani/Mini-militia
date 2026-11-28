@@ -1,0 +1,48 @@
+plugins {
+    id 'com.android.application'
+}
+
+android {
+    namespace 'com.jetpackskirmish.helper'
+    compileSdk 34
+
+    defaultConfig {
+        applicationId 'com.jetpackskirmish.helper'
+        minSdk 26
+        targetSdk 34
+        versionCode((project.findProperty('versionCode') ?: '1') as int)
+        versionName "1.0.${project.findProperty('versionCode') ?: '1'}"
+    }
+
+    // A fixed, intentionally public key (password "android") so new builds install over old ones
+    // when side-loading. It protects nothing; it only keeps the app signature stable between CI runs.
+    signingConfigs {
+        shared {
+            storeFile file('../helper.keystore')
+            storePassword 'android'
+            keyAlias 'helper'
+            keyPassword 'android'
+        }
+    }
+    buildTypes {
+        release {
+            minifyEnabled false
+            signingConfig signingConfigs.shared
+        }
+        debug {
+            signingConfig signingConfigs.shared
+        }
+    }
+    compileOptions {
+        sourceCompatibility JavaVersion.VERSION_11
+        targetCompatibility JavaVersion.VERSION_11
+    }
+    lint {
+        checkReleaseBuilds false
+        abortOnError false
+    }
+}
+
+dependencies {
+    implementation 'com.google.zxing:core:3.5.3'
+}

@@ -154,11 +154,17 @@ try {
     await host.context().close(); await join2.context().close();
   }
   // ------------------------------------------------------------------ 5. LAN game server (single-file Termux build): game list + passwords
-  console.log('LAN game server: hosted-games list');
+  // Same browser test against the Node server (Termux/laptop) and the Java server used by the Android helper app.
+  const javaClasses = process.env.HELPER_CLASSES; // set by `npm run test:helper` after compiling the Java server
+  const servers = [['Node single-file server', 'node', ['dist/jetpack-lan.mjs', '3190'], 3190]];
+  if (javaClasses) servers.push(['Android helper (Java) server', 'java', ['-cp', javaClasses, 'com.jetpackskirmish.helper.HelperServer', 'dist', '3191'], 3191]);
+  for (const [label, cmd, args, port] of servers) {
+  console.log(`LAN game list – ${label}`);
   {
-    const lan = spawn('node', ['dist/jetpack-lan.mjs', '3190'], { stdio: 'ignore' });
-    await sleep(1200);
-    const mk = async (n) => { const c = await browser.newContext({ viewport: { width: 1000, height: 560 } }); const p = await c.newPage(); p.errors = []; p.on('pageerror', (e) => p.errors.push(e.message)); await p.goto('http://localhost:3190/'); await p.waitForSelector('.note.ok', { timeout: 5000 }).catch(() => {}); await p.fill('#pname', n); return p; };
+    const lan = spawn(cmd, args, { stdio: 'ignore' });
+    await sleep(cmd === 'java' ? 2500 : 1200);
+    const base = `http://localhost:${port}`;
+    const mk = async (n) => { const c = await browser.newContext({ viewport: { width: 1000, height: 560 } }); const p = await c.newPage(); p.errors = []; p.on('pageerror', (e) => p.errors.push(e.message)); await p.goto(base + '/'); await p.waitForSelector('.note.ok', { timeout: 5000 }).catch(() => {}); await p.fill('#pname', n); return p; };
     const hostGame = async (p, name, pw) => {
       await p.click('[data-a=host]');
       await p.fill('#rname', name); await p.fill('#rpw', pw);
@@ -192,14 +198,15 @@ try {
     await h2.click('[data-a=start]');
     const ok = await j.waitForFunction(() => window.__app.client.state === 'playing' && window.__app.client.me?.alive, null, { timeout: 10000 }).then(() => true, () => false);
     check(ok, 'match runs over the game server');
-    const games = await (await fetch('http://localhost:3190/games')).json();
+    const games = await (await fetch(base + '/games')).json();
     check(games.find((g) => g.name === 'Secret base')?.players === 2 && games.find((g) => g.name === 'Secret base')?.playing, 'list updates players and "in match"');
     await h1.context().close();
     await sleep(500);
-    check((await (await fetch('http://localhost:3190/games')).json()).length === 1, 'closed game disappears from the list');
+    check((await (await fetch(base + '/games')).json()).length === 1, 'closed game disappears from the list');
     check(h2.errors.length + j.errors.length === 0, 'no page errors');
     await h2.context().close(); await j.context().close();
     lan.kill();
+  }
   }
 } catch (e) {
   failures.push(String(e && e.stack || e));

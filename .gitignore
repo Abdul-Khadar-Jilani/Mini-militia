@@ -3,3 +3,8 @@ dist
 test-results
 *.log
 .DS_Store
+build
+android/app/src/main/assets/
+android/.gradle/
+android/app/build/
+android/build/
