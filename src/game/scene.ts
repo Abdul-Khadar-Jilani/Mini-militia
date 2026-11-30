@@ -4,9 +4,9 @@ import type { HostSession } from '../net/host.ts';
 import { segmentWallT } from '../sim/world.ts';
 import { PH, PH_CROUCH, TILE } from '../sim/constants.ts';
 import type { GameMap } from '../sim/maps.ts';
-import { SF_ALIVE, SF_CROUCH, SF_GROUND, SF_JET, SF_PROT, SF_RELOAD, type GameEvent } from '../sim/types.ts';
+import { SF_ALIVE, SF_CROUCH, SF_DMG, SF_GROUND, SF_JET, SF_PROT, SF_RELOAD, SF_SHIELD, SF_SPEED, type GameEvent } from '../sim/types.ts';
 import { isTeamMode } from '../sim/types.ts';
-import { WEAPON_IDS, WEAPONS } from '../sim/weapons.ts';
+import { POWER_IDS, POWERS, WEAPON_IDS, WEAPONS } from '../sim/weapons.ts';
 import { makeMapTextures, makeTextures, tileIndexData } from './textures.ts';
 import { Debris, FloatText } from './fx.ts';
 import type { InputManager } from './input.ts';
@@ -37,6 +37,7 @@ class PlayerSprite {
   pack: Phaser.GameObjects.Image;
   flame: Phaser.GameObjects.Image;
   gun: Phaser.GameObjects.Image;
+  bubble: Phaser.GameObjects.Image;
   name: Phaser.GameObjects.Text;
   hpBg: Phaser.GameObjects.Rectangle;
   hp: Phaser.GameObjects.Rectangle;
@@ -55,7 +56,8 @@ class PlayerSprite {
     this.face = s.add.image(1, -42, 'face');
     this.helmet = s.add.image(0, -47, 'helmet');
     this.gun = s.add.image(0, -30, 'gun-pistol').setOrigin(6 / 30, 0.5);
-    this.c = s.add.container(0, 0, [this.flame, this.legL, this.legR, this.pack, this.body, this.face, this.helmet, this.gun]).setDepth(10);
+    this.bubble = s.add.image(0, -24, 'bubble').setVisible(false);
+    this.c = s.add.container(0, 0, [this.flame, this.legL, this.legR, this.pack, this.body, this.face, this.helmet, this.gun, this.bubble]).setDepth(10);
     this.name = s.add.text(0, 0, '', { fontFamily: 'system-ui, sans-serif', fontSize: '13px', color: '#fff', stroke: '#000', strokeThickness: 3 }).setOrigin(0.5, 1).setDepth(20);
     this.hpBg = s.add.rectangle(0, 0, 30, 4, 0x000000, 0.6).setOrigin(0.5).setDepth(20);
     this.hp = s.add.rectangle(0, 0, 30, 4, 0x3ddc84).setOrigin(0, 0.5).setDepth(21);
@@ -68,7 +70,7 @@ class PlayerSprite {
   destroy() { this.c.destroy(); this.name.destroy(); this.hpBg.destroy(); this.hp.destroy(); }
 }
 
-interface VisBullet { img: Phaser.GameObjects.Image; x: number; y: number; vx: number; vy: number; life: number; id: number }
+interface VisBullet { img: Phaser.GameObjects.Image; x: number; y: number; vx: number; vy: number; life: number; max: number; id: number; flame: boolean }
 
 export class GameScene extends Phaser.Scene {
   ctx!: GameContext;
@@ -252,6 +254,11 @@ export class GameScene extends Phaser.Scene {
       if (jet) { sp.flame.scaleY = 0.7 + Math.random() * 0.5; if (this.frame % 4 === 0) this.smoke.emitParticleAt(x - 9 * facing, y + 6 + dy, 1); }
       const prot = !!(flags & SF_PROT);
       sp.c.alpha = prot ? (Math.floor(now / 100) % 2 ? 0.35 : 0.85) : 1;
+      sp.bubble.setVisible(!!(flags & SF_SHIELD));
+      if (flags & SF_SHIELD) sp.bubble.setScale(1 + Math.sin(now / 160) * 0.04).setY(-24 + dy * 0.5);
+      if (flags & SF_SPEED && this.frame % 3 === 0) this.sparks.emitParticleAt(x - Math.cos(aim) * 0 - facing * 10, y - 20, 1);
+      const dmgOn = !!(flags & SF_DMG);
+      sp.body.setTint(dmgOn && Math.floor(now / 140) % 2 ? 0xff4b6e : sp.color);
       void SF_RELOAD;
       // labels
       const top = y - (crouch ? 50 : 62);
@@ -348,7 +355,7 @@ export class GameScene extends Phaser.Scene {
       let c = this.pickSprites.get(id);
       if (!c) {
         const glow = this.add.image(0, 6, 'glow');
-        const icon = type === 0 ? this.add.image(0, 0, 'medkit') : this.add.image(0, 0, 'gun-' + WEAPON_IDS[type - 1]).setScale(0.9);
+        const icon = type === 0 ? this.add.image(0, 0, 'medkit') : type >= 100 ? this.add.image(0, -4, 'pw-' + POWER_IDS[type - 100]) : this.add.image(0, 0, 'gun-' + WEAPON_IDS[type - 1]).setScale(0.9);
         c = this.add.container(x, y, [glow, icon]).setDepth(5);
         this.pickSprites.set(id, c);
       }
@@ -358,10 +365,26 @@ export class GameScene extends Phaser.Scene {
   }
 
   // ------------------------------------------------------------------ bullets
-  private spawnBullet(id: number, x: number, y: number, vx: number, vy: number, life: number, color: number) {
+  private spawnBullet(id: number, x: number, y: number, vx: number, vy: number, life: number, color: number, flame = false) {
     const img = this.bulletPool.pop() ?? this.add.image(0, 0, 'bullet').setDepth(14);
-    img.setVisible(true).setPosition(x, y).setRotation(Math.atan2(vy, vx)).setTint(color);
-    this.bullets.push({ img, x, y, vx, vy, life, id });
+    img.setTexture(flame ? 'puff' : 'bullet').setVisible(true).setPosition(x, y).setRotation(Math.atan2(vy, vx)).setTint(color).setScale(flame ? 0.35 : 1).setAlpha(1);
+    img.setBlendMode(flame ? Phaser.BlendModes.ADD : Phaser.BlendModes.NORMAL);
+    this.bullets.push({ img, x, y, vx, vy, life, max: life, id, flame });
+  }
+
+  /** Laser: instant beam from the muzzle to the first wall. */
+  private beam(x: number, y: number, vx: number, vy: number, life: number, color: number) {
+    const sp = Math.hypot(vx, vy) || 1;
+    const len = sp * life;
+    const x1 = x + (vx / sp) * len, y1 = y + (vy / sp) * len;
+    const t = segmentWallT(this.map, x, y, x1, y1);
+    const f = t < 0 ? 1 : t;
+    const ex = x + (x1 - x) * f, ey = y + (y1 - y) * f;
+    const L = Math.hypot(ex - x, ey - y);
+    const img = this.add.image(x, y, 'beam').setOrigin(0, 0.5).setDepth(16).setTint(color).setRotation(Math.atan2(vy, vx)).setBlendMode(Phaser.BlendModes.ADD);
+    img.displayWidth = L; img.displayHeight = 7;
+    this.tweens.add({ targets: img, alpha: 0, displayHeight: 1, duration: 220, onComplete: () => img.destroy() });
+    if (t >= 0) this.sparks.explode(5, ex, ey);
   }
 
   private killBullet(i: number) {
@@ -387,6 +410,7 @@ export class GameScene extends Phaser.Scene {
       if (b.life <= 0) { this.killBullet(i); continue; }
       b.x = x1; b.y = y1;
       b.img.setPosition(x1, y1);
+      if (b.flame) { const k = 1 - b.life / b.max; b.img.setScale(0.35 + k * 1.1).setAlpha(1 - k * 0.8); b.img.setTint(k < 0.4 ? 0xffd070 : 0xff5a1a); }
     }
   }
 
@@ -410,10 +434,11 @@ export class GameScene extends Phaser.Scene {
         const d = WEAPONS[e.w];
         let fx = 0, fy = 0;
         for (const b of e.b) {
-          this.spawnBullet(b[0], b[1], b[2], b[3], b[4], b[5], d.color);
+          if (e.w === 'laser') this.beam(b[1], b[2], b[3], b[4], b[5], d.color);
+          else this.spawnBullet(b[0], b[1], b[2], b[3], b[4], b[5], d.color, e.w === 'flamer');
           fx = b[1]; fy = b[2];
         }
-        if (e.b.length) this.flash(fx, fy, Math.atan2(e.b[0][4], e.b[0][3]), e.w === 'shotgun' ? 1.6 : 1);
+        if (e.b.length && e.w !== 'flamer') this.flash(fx, fy, Math.atan2(e.b[0][4], e.b[0][3]), e.w === 'shotgun' ? 1.6 : 1);
         if (e.w === 'rocket') {
           const sp = this.sprites.get(e.o);
           if (sp) this.flash(sp.c.x, sp.c.y - 30, 0, 1.4);
@@ -421,16 +446,16 @@ export class GameScene extends Phaser.Scene {
         const v = e.o === c.pid ? 1 : this.hearVol(fx, fy) * 0.8;
         sfx.shot(e.w, v);
         const shooter = this.sprites.get(e.o);
-        if (shooter && e.w !== 'rocket' && v > 0.2) {
+        if (shooter && e.w !== 'rocket' && e.w !== 'flamer' && e.w !== 'laser' && v > 0.2) {
           const f = shooter.c.scaleX;
           this.debris.spawn('casing', shooter.c.x + f * 4, shooter.c.y - 32, -f * (60 + Math.random() * 90), -160 - Math.random() * 120, 1.4, e.w === 'shotgun' ? 0xd04040 : 0xffffff, e.w === 'sniper' ? 1.4 : 1);
         }
         if (e.o === c.pid && e.b.length) {
-          const kick = { pistol: 3, smg: 2, shotgun: 10, sniper: 14, rocket: 9 }[e.w] ?? 3;
+          const kick = ({ pistol: 3, smg: 2, shotgun: 10, sniper: 14, rocket: 9, flamer: 0.5, laser: 6 } as Record<string, number>)[e.w] ?? 3;
           const sp = Math.hypot(e.b[0][3], e.b[0][4]) || 1;
           this.kickX -= (e.b[0][3] / sp) * kick; this.kickY -= (e.b[0][4] / sp) * kick;
         }
-        if (e.o === c.pid && e.w !== 'pistol' && e.w !== 'smg') this.cameras.main.shake(70, e.w === 'shotgun' ? 0.004 : 0.003);
+        if (e.o === c.pid && e.w !== 'pistol' && e.w !== 'smg' && e.w !== 'flamer') this.cameras.main.shake(70, e.w === 'shotgun' ? 0.004 : 0.003);
         break;
       }
       case 'bx': {
@@ -499,7 +524,12 @@ export class GameScene extends Phaser.Scene {
         if (e.a !== e.v) this.anyKill = true;
         break;
       }
-      case 'pick': if (e.p === c.pid) sfx.pickup(); break;
+      case 'pick':
+        if (e.p === c.pid) {
+          if (e.w === 'shield' || e.w === 'speed' || e.w === 'damage') { sfx.power(); this.ctx.hud.announce(POWERS[e.w].name.toUpperCase() + '!', e.w === 'shield' ? 'Absorbs damage' : `${POWERS[e.w].time} seconds`, true); }
+          else sfx.pickup();
+        }
+        break;
       case 'throw': if (this.hearVol(0, 0) >= 0 && e.p === c.pid) sfx.throw(); break;
       case 'melee': {
         const sp = this.sprites.get(e.p);

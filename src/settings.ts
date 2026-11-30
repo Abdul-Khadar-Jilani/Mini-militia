@@ -34,6 +34,13 @@ const randomId = () => Math.random().toString(36).slice(2, 10) + Date.now().toSt
 export const profile: Profile = load('js.profile', { name: 'Player' + Math.floor(Math.random() * 900 + 100), color: PLAYER_COLORS[Math.floor(Math.random() * PLAYER_COLORS.length)], cid: randomId() });
 export const controls: ControlSettings = load('js.controls', DEFAULT_CONTROLS);
 export const hostSettings: MatchSettings = sanitizeSettings(load('js.host', DEFAULT_SETTINGS));
+// v2 added the flamer and laser: enable them once for people with saved settings
+try {
+  if (localStorage.getItem('js.host.v') !== '2') {
+    for (const w of ['flamer', 'laser'] as const) if (!hostSettings.weapons.includes(w)) hostSettings.weapons.push(w);
+    localStorage.setItem('js.host.v', '2');
+  }
+} catch { /* */ }
 
 export const room: { name: string; password: string } = load('js.room', { name: '', password: '' });
 export function saveRoom() { save('js.room', room); }

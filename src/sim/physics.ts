@@ -22,6 +22,7 @@ export interface MoveInput {
   mx: number; // -1..1
   jet: boolean;
   down: boolean;
+  speed?: number; // speed power-up multiplier
 }
 
 export function newMoveState(x: number, y: number): MoveState {
@@ -76,7 +77,7 @@ export function stepMovement(s: MoveState, inp: MoveInput, m: GameMap, dt: numbe
   else if (s.crouch && !boxHitsSolid(m, s.x, s.y - PH, s.y - PH_CROUCH + 1)) s.crouch = false;
 
   // horizontal
-  const maxSpeed = s.crouch ? CROUCH_SPEED : RUN_SPEED;
+  const maxSpeed = (s.crouch ? CROUCH_SPEED : RUN_SPEED) * (inp.speed ?? 1);
   const target = mx * maxSpeed;
   const accel = s.onGround ? GROUND_ACCEL : AIR_ACCEL;
   if (s.vx < target) s.vx = Math.min(target, s.vx + accel * dt);
@@ -93,7 +94,7 @@ export function stepMovement(s: MoveState, inp: MoveInput, m: GameMap, dt: numbe
       if (s.vy < -JET_MAX_UP) s.vy = -JET_MAX_UP;
     }
     s.jetting = true;
-    s.fuel = Math.max(0, s.fuel - FUEL_DRAIN * dt);
+    s.fuel = Math.max(0, s.fuel - FUEL_DRAIN * dt / (inp.speed ?? 1));
     s.fuelDelay = FUEL_REGEN_DELAY;
   }
   s.vy = Math.min(MAX_FALL, s.vy + GRAVITY * dt);

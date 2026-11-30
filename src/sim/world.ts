@@ -4,9 +4,9 @@ import { type MoveState, heightOf, newMoveState, stepMovement } from './physics.
 import {
   type GameEvent, type MatchSettings, type PlayerInput, type RosterEntry, type SnapMe, type SnapPlayer, type Snapshot,
   EDGE_MASK, IN_DOWN, IN_FIRE, IN_GRENADE, IN_JET, IN_MELEE, IN_PICKUP, IN_RELOAD, IN_SWAP,
-  SF_ALIVE, SF_CROUCH, SF_GROUND, SF_JET, SF_PROT, SF_RELOAD, emptyInput, isTeamMode,
+  SF_ALIVE, SF_CROUCH, SF_DMG, SF_GROUND, SF_JET, SF_PROT, SF_RELOAD, SF_SHIELD, SF_SPEED, emptyInput, isTeamMode,
 } from './types.ts';
-import { GRENADE, HEADSHOT_MULT, MELEE, ROCKET_SPLASH, WEAPON_IDS, WEAPONS, type WeaponId } from './weapons.ts';
+import { GRENADE, HEADSHOT_MULT, MELEE, POWER_IDS, POWERS, type PowerId, ROCKET_SPLASH, SHIELD_ARMOR, WEAPON_IDS, WEAPONS, type WeaponId } from './weapons.ts';
 import { BotBrain } from './bot.ts';
 
 export interface Slot { w: WeaponId; mag: number; res: number }
@@ -38,12 +38,15 @@ export interface Player {
   lastInput: PlayerInput;
   firedLatch: boolean;
   queue: PlayerInput[];
+  armor: number;
+  speedT: number;
+  dmgT: number;
 }
 
 export interface Bullet { id: number; x: number; y: number; vx: number; vy: number; life: number; owner: number; w: WeaponId; dmg: number }
 export interface Proj { id: number; type: 0 | 1; x: number; y: number; vx: number; vy: number; life: number; owner: number }
 export interface Pickup {
-  id: number; kind: 'h' | 'w'; w: WeaponId; x: number; y: number; active: boolean; respawnT: number;
+  id: number; kind: 'h' | 'w' | 'p'; w: WeaponId; pw?: PowerId; x: number; y: number; active: boolean; respawnT: number;
   temp: number; // >0 means dropped weapon that disappears
   mag: number; res: number;
 }
@@ -122,7 +125,15 @@ export class World {
     this.map = getMap(settings.map);
     this.timeLeft = settings.timeLimit > 0 ? settings.timeLimit * 60 : -1;
     for (const s of this.map.healthSpots) this.pickups.push(this.mkPickup('h', 'pistol', s.x, s.y));
+    const rows = [...new Set(this.map.weaponSpots.map((s) => s.y))].sort((a, b) => a - b);
+    const powerRow = rows.length >= 3 ? rows[Math.floor(rows.length / 2)] : -1;
     for (const s of this.map.weaponSpots) {
+      if (s.y === powerRow) {
+        const p = this.mkPickup('p', 'pistol', s.x, s.y);
+        p.pw = POWER_IDS[Math.floor(Math.random() * POWER_IDS.length)];
+        this.pickups.push(p);
+        continue;
+      }
       const p = this.mkPickup('w', this.randomPickupWeapon(), s.x, s.y);
       this.pickups.push(p);
     }
@@ -169,7 +180,7 @@ export class World {
     if (this.zoneT <= 0) this.moveZone();
   }
 
-  private mkPickup(kind: 'h' | 'w', w: WeaponId, x: number, y: number): Pickup {
+  private mkPickup(kind: 'h' | 'w' | 'p', w: WeaponId, x: number, y: number): Pickup {
     const d = WEAPONS[w];
     return { id: this.nextEntity++, kind, w, x, y, active: true, respawnT: 0, temp: 0, mag: d.mag, res: d.reserve < 0 ? -1 : Math.round(d.reserve / 2) };
   }
@@ -188,7 +199,7 @@ export class World {
       id: pid, name, color, team: -1, bot, connected: true,
       move: newMoveState(0, 0), aim: 0, hp: HP_MAX, alive: false, respawnT: 0.5, protT: 0, sinceDamage: 99,
       slots: [null, null], cur: 0, fireCd: 0, reloadT: 0, grenades: START_GRENADES, grenadeCd: 0, meleeCd: 0,
-      kills: 0, deaths: 0, lastSeq: 0, lastInput: emptyInput(), firedLatch: false, queue: [],
+      kills: 0, deaths: 0, lastSeq: 0, lastInput: emptyInput(), firedLatch: false, queue: [], armor: 0, speedT: 0, dmgT: 0,
     };
     if (this.teams) p.team = this.smallerTeam();
     this.players.set(pid, p);
@@ -252,6 +263,7 @@ export class World {
     p.protT = SPAWN_PROTECT;
     p.sinceDamage = 99;
     p.grenades = START_GRENADES;
+    p.armor = 0; p.speedT = 0; p.dmgT = 0;
     p.fireCd = 0;
     p.reloadT = 0;
     p.aim = best.x < this.map.width / 2 ? 0 : Math.PI;
@@ -313,7 +325,9 @@ export class World {
     }
     p.aim = inp.aim;
     const f = inp.f;
-    stepMovement(p.move, { mx: inp.mx, jet: !!(f & IN_JET), down: !!(f & IN_DOWN) }, this.map, DT);
+    stepMovement(p.move, { mx: inp.mx, jet: !!(f & IN_JET), down: !!(f & IN_DOWN), speed: p.speedT > 0 ? 1.35 : 1 }, this.map, DT);
+    if (p.speedT > 0) p.speedT = Math.max(0, p.speedT - DT);
+    if (p.dmgT > 0) p.dmgT = Math.max(0, p.dmgT - DT);
 
     if (p.protT > 0) p.protT -= DT;
     p.sinceDamage += DT;
@@ -460,7 +474,7 @@ export class World {
   private consumePickup(pk: Pickup) {
     if (pk.temp > 0) { pk.active = false; pk.temp = 0; pk.respawnT = -1; return; }
     pk.active = false;
-    pk.respawnT = pk.kind === 'h' ? 20 : 14;
+    pk.respawnT = pk.kind === 'h' ? 20 : pk.kind === 'p' ? 25 : 14;
   }
 
   private dropWeapon(p: Player, s: Slot) {
@@ -482,6 +496,7 @@ export class World {
           pk.respawnT -= DT;
           if (pk.respawnT <= 0) {
             pk.active = true;
+            if (pk.kind === 'p') pk.pw = POWER_IDS[Math.floor(Math.random() * POWER_IDS.length)];
             if (pk.kind === 'w') {
               pk.w = this.randomPickupWeapon();
               const d = WEAPONS[pk.w];
@@ -495,6 +510,14 @@ export class World {
         if (!p.alive) continue;
         const d = Math.hypot(pk.x - p.move.x, pk.y - (p.move.y - 20));
         if (d > 34) continue;
+        if (pk.kind === 'p' && pk.pw) {
+          if (pk.pw === 'shield') p.armor = SHIELD_ARMOR;
+          else if (pk.pw === 'speed') p.speedT = POWERS.speed.time;
+          else p.dmgT = POWERS.damage.time;
+          this.consumePickup(pk);
+          this.events.push({ e: 'pick', k: this.tick, p: p.id, w: pk.pw });
+          break;
+        }
         if (pk.kind === 'h') {
           if (p.hp < HP_MAX) {
             p.hp = Math.min(HP_MAX, p.hp + 60);
@@ -612,13 +635,16 @@ export class World {
     const a = this.players.get(attackerId);
     const self = attackerId === v.id;
     if (!self && a && this.teams && a.team === v.team && !this.settings.friendlyFire) return;
+    if (a && a.dmgT > 0 && !self) amount *= 2;
     if (self) amount *= 0.5;
+    const total = amount;
+    if (v.armor > 0) { const ab = Math.min(v.armor, amount * 0.8); v.armor -= ab; amount -= ab; }
     v.hp -= amount;
     v.sinceDamage = 0;
     v.move.vx += kx;
     v.move.vy += ky;
     if (ky < -50) v.move.onGround = false;
-    this.events.push({ e: 'hurt', k: this.tick, v: v.id, a: attackerId, d: Math.round(amount), x: Math.round(v.move.x), y: Math.round(v.move.y - 30), hs });
+    this.events.push({ e: 'hurt', k: this.tick, v: v.id, a: attackerId, d: Math.round(total), x: Math.round(v.move.x), y: Math.round(v.move.y - 30), hs });
     if (v.hp <= 0) this.kill(v, a ?? null, w, hs);
   }
 
@@ -676,12 +702,15 @@ export class World {
       if (m.onGround) fl |= SF_GROUND;
       if (p.protT > 0) fl |= SF_PROT;
       if (p.reloadT > 0) fl |= SF_RELOAD;
+      if (p.armor > 0) fl |= SF_SHIELD;
+      if (p.speedT > 0) fl |= SF_SPEED;
+      if (p.dmgT > 0) fl |= SF_DMG;
       const s = p.slots[p.cur];
       P.push([p.id, Math.round(m.x * 10) / 10, Math.round(m.y * 10) / 10, Math.round(p.aim * 100), fl, Math.ceil(p.hp), s ? weaponIndex(s.w) : -1, Math.round(m.vx)]);
     }
     const R = this.projs.map((pr) => [pr.id, pr.type, Math.round(pr.x), Math.round(pr.y), Math.round(Math.atan2(pr.vy, pr.vx) * 100)]);
     const K: number[][] = [];
-    for (const pk of this.pickups) if (pk.active) K.push([pk.id, pk.kind === 'h' ? 0 : weaponIndex(pk.w) + 1, Math.round(pk.x), Math.round(pk.y)]);
+    for (const pk of this.pickups) if (pk.active) K.push([pk.id, pk.kind === 'h' ? 0 : pk.kind === 'p' ? 100 + POWER_IDS.indexOf(pk.pw!) : weaponIndex(pk.w) + 1, Math.round(pk.x), Math.round(pk.y)]);
     return { t: 's', k: this.tick, tl: Math.ceil(this.timeLeft), ph: this.phase === 'playing' ? 0 : 1, P, R, K, ts: this.teamScores(),
       ...(this.zone ? { z: [Math.round(this.zone.x), Math.round(this.zone.y), this.zone.r, this.zoneHolder, Math.ceil(this.zoneT)] as [number, number, number, number, number] } : {}) };
   }
@@ -700,6 +729,7 @@ export class World {
       rl: p.reloadT > 0 && slot ? r2(1 - p.reloadT / WEAPONS[slot.w].reload) : 0,
       rs: p.alive ? 0 : Math.max(0, r2(p.respawnT)), hp: Math.ceil(p.hp), alive: p.alive ? 1 : 0,
       near: near ? weaponIndex(near.w) + 1 : 0,
+      ar: Math.ceil(p.armor), sp: r2(p.speedT), dm: r2(p.dmgT),
     };
   }
 }

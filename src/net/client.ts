@@ -136,7 +136,8 @@ export class ClientSession {
     if (!me.alive) { this.pred = this.prevPred = null; return; }
     const base: MoveState = { x: me.x, y: me.y, vx: me.vx, vy: me.vy, fuel: me.f, onGround: !!me.g, crouch: !!me.c, jetting: false, fuelDelay: me.fd, dropT: me.d };
     this.pending = this.pending.filter((i) => i.seq > s.a);
-    for (const inp of this.pending) stepMovement(base, { mx: inp.mx, jet: !!(inp.f & IN_JET), down: !!(inp.f & IN_DOWN) }, this.map!, DT);
+    const speed = me.sp && me.sp > 0 ? 1.35 : 1;
+    for (const inp of this.pending) stepMovement(base, { mx: inp.mx, jet: !!(inp.f & IN_JET), down: !!(inp.f & IN_DOWN), speed }, this.map!, DT);
     if (this.pred) {
       const ex = this.pred.x + this.offX - base.x;
       const ey = this.pred.y + this.offY - base.y;
@@ -169,7 +170,7 @@ export class ClientSession {
       if (this.pending.length > 90) this.pending.shift();
       if (this.pred && this.map) {
         this.prevPred = copyMove(this.pred);
-        stepMovement(this.pred, { mx: inp.mx, jet: !!(inp.f & IN_JET), down: !!(inp.f & IN_DOWN) }, this.map, DT);
+        stepMovement(this.pred, { mx: inp.mx, jet: !!(inp.f & IN_JET), down: !!(inp.f & IN_DOWN), speed: this.me?.sp && this.me.sp > 0 ? 1.35 : 1 }, this.map, DT);
       }
       const last = this.pending.slice(-3).map((i) => [i.seq, +i.mx.toFixed(2), +i.aim.toFixed(3), i.f]);
       this.link.send(JSON.stringify({ t: 'i', l: last }), false);

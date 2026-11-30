@@ -26,7 +26,7 @@ export const DEFAULT_SETTINGS: MatchSettings = {
   maxPlayers: 6,
   bots: 3,
   botDifficulty: 'medium',
-  weapons: ['pistol', 'smg', 'shotgun', 'sniper', 'rocket'],
+  weapons: ['pistol', 'smg', 'shotgun', 'sniper', 'rocket', 'flamer', 'laser'],
   friendlyFire: false,
   respawnTime: 3,
 };
@@ -78,7 +78,7 @@ export type GameEvent =
 
 /** snapshot player tuple: [id, x, y, aim*100, flags, hp, weaponIndex, vx] */
 export type SnapPlayer = [number, number, number, number, number, number, number, number];
-export const SF_ALIVE = 1, SF_CROUCH = 2, SF_JET = 4, SF_GROUND = 8, SF_PROT = 16, SF_RELOAD = 32;
+export const SF_ALIVE = 1, SF_CROUCH = 2, SF_JET = 4, SF_GROUND = 8, SF_PROT = 16, SF_RELOAD = 32, SF_SHIELD = 64, SF_SPEED = 128, SF_DMG = 256;
 
 export interface SnapMe {
   x: number; y: number; vx: number; vy: number; f: number; g: number; c: number; d: number; fd: number;
@@ -90,6 +90,9 @@ export interface SnapMe {
   hp: number;
   alive: number;
   near: number; // weapon index of nearby pickup +1 (0 = none)
+  ar?: number; // shield armor
+  sp?: number; // speed boost seconds left
+  dm?: number; // double damage seconds left
 }
 
 export interface Snapshot {
@@ -100,7 +103,7 @@ export interface Snapshot {
   ph: number; // 0 playing, 1 ended
   P: SnapPlayer[];
   R: number[][]; // projectiles [id, type(0 rocket,1 grenade), x, y, rot]
-  K: number[][]; // pickups [id, type(0 health, 1+ weapon index+1), x, y]
+  K: number[][]; // pickups [id, type(0 health, 1+ weapon index+1, 100+ power index), x, y]
   ts: [number, number]; // team scores (kills, or hill points in King of the Hill)
   z?: [number, number, number, number, number]; // hill zone: x, y, radius, holder (-1 none, 0/1 team, 2 contested), seconds until it moves
   me?: SnapMe;

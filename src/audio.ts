@@ -68,13 +68,15 @@ export const sfx = {
   shot(weapon: string, vol = 1) {
     if (!ctx || vol < 0.03) return;
     const now = ctx.currentTime;
-    if (now - lastShot < 0.025) return; // avoid stacking
+    if (now - lastShot < (weapon === 'flamer' ? 0.06 : 0.025)) return; // avoid stacking
     lastShot = now;
     switch (weapon) {
       case 'pistol': noise(0.12, 2600, 1, 0.5 * vol, 'lowpass', 500); tone(420, 0.06, 0.12 * vol, 'square', 120); break;
       case 'smg': noise(0.08, 3200, 1, 0.35 * vol, 'lowpass', 700); tone(300, 0.04, 0.08 * vol, 'square', 140); break;
       case 'shotgun': noise(0.3, 1800, 0.8, 0.8 * vol, 'lowpass', 200); tone(110, 0.15, 0.25 * vol, 'sawtooth', 50); break;
       case 'sniper': noise(0.45, 5000, 0.6, 0.7 * vol, 'lowpass', 300); tone(900, 0.1, 0.15 * vol, 'sawtooth', 150); break;
+      case 'flamer': noise(0.09, 700, 0.8, 0.22 * vol, 'bandpass', 300); break;
+      case 'laser': tone(1800, 0.18, 0.12 * vol, 'sawtooth', 220); tone(900, 0.12, 0.08 * vol, 'square', 3000); break;
       case 'rocket': noise(0.5, 900, 1.5, 0.5 * vol, 'bandpass', 2400); tone(180, 0.35, 0.12 * vol, 'sawtooth', 420); break;
     }
   },
@@ -83,6 +85,7 @@ export const sfx = {
   hurt() { tone(220, 0.15, 0.2, 'sawtooth', 90); },
   kill() { tone(660, 0.08, 0.15, 'square'); tone(990, 0.12, 0.15, 'square', 0, 0.08); },
   death() { tone(400, 0.5, 0.25, 'triangle', 60); },
+  power() { [660, 880, 1320].forEach((f, i) => tone(f, 0.1, 0.13, 'triangle', 0, i * 0.06)); },
   pickup() { tone(520, 0.07, 0.15, 'triangle'); tone(780, 0.1, 0.15, 'triangle', 0, 0.07); },
   reload() { tone(300, 0.04, 0.1, 'square'); tone(500, 0.05, 0.1, 'square', 0, 0.25); },
   empty() { tone(1600, 0.02, 0.08, 'square'); },

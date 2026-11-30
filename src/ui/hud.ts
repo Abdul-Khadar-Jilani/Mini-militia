@@ -108,7 +108,8 @@ export class Hud {
         return `<div class="slot ${i === me.cur ? 'cur' : ''}"><b>${d.name}</b> ${sl[1]}<small>/${res}</small></div>`;
       }).join('');
       const rl = me.rl > 0 ? `<div class="reload"><i style="width:${Math.round(me.rl * 100)}%"></i></div>` : '';
-      this.set('weap', slots + `<div class="gren">💣×${me.gr}</div>` + rl);
+      const pw = (me.ar ? `<div class="pw" style="--c:#5ad1ff">🛡 ${me.ar}</div>` : '') + (me.sp ? `<div class="pw" style="--c:#ffe14a">⚡ ${Math.ceil(me.sp)}s</div>` : '') + (me.dm ? `<div class="pw" style="--c:#ff4b6e">2× ${Math.ceil(me.dm)}s</div>` : '');
+      this.set('weap', slots + `<div class="gren">💣×${me.gr}</div>` + pw + rl);
       if (!me.alive && s && s.ph === 0) {
         const killer = this.lastKiller ? ` by <b>${esc(this.lastKiller)}</b>` : '';
         this.set('hud-msg', `<div class="dead">Eliminated${killer}<br><span>Respawning in ${Math.ceil(me.rs)}…</span></div>`);
@@ -176,7 +177,7 @@ export class Hud {
   addKill(killer: string, kc: string, victim: string, vc: string, weapon: string, hs: boolean, mine: boolean) {
     const el = document.createElement('div');
     el.className = 'kill' + (mine ? ' mine' : '');
-    const icon: Record<string, string> = { pistol: '🔫', smg: '🔫', shotgun: '💥', sniper: '🎯', rocket: '🚀', grenade: '💣', melee: '👊' };
+    const icon: Record<string, string> = { pistol: '🔫', smg: '🔫', shotgun: '💥', sniper: '🎯', rocket: '🚀', grenade: '💣', melee: '👊', flamer: '🔥', laser: '⚡' };
     el.innerHTML = killer === victim
       ? `<b style="color:${vc}">${esc(victim)}</b> ☠`
       : `<b style="color:${kc}">${esc(killer)}</b> ${icon[weapon] ?? '•'}${hs ? '🎯' : ''} <b style="color:${vc}">${esc(victim)}</b>`;

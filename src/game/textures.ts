@@ -76,6 +76,23 @@ export function makeTextures(scene: Phaser.Scene) {
   gun('gun-shotgun', 44, 14, (g) => { g.fillStyle = '#6b4a2b'; g.fillRect(2, 5, 12, 6); g.fillStyle = '#3a3a40'; g.fillRect(12, 4, 30, 4); g.fillRect(14, 8, 18, 3); });
   gun('gun-sniper', 56, 16, (g) => { g.fillStyle = '#3c4a3a'; g.fillRect(2, 6, 14, 6); g.fillStyle = '#2a2e34'; g.fillRect(14, 6, 40, 3); g.fillRect(16, 2, 14, 4); g.fillStyle = '#9fd8ff'; g.fillRect(28, 3, 2, 2); });
   gun('gun-rocket', 50, 18, (g) => { g.fillStyle = '#4b6b3b'; rr(g, 4, 3, 44, 10, 4); g.fill(); g.fillStyle = '#2b3b23'; g.fillRect(14, 12, 5, 6); g.fillStyle = '#c33'; g.fillRect(44, 4, 4, 8); });
+  gun('gun-flamer', 46, 18, (g) => { g.fillStyle = '#c23b22'; rr(g, 6, 2, 12, 12, 5); g.fill(); g.fillStyle = '#3a3f4a'; g.fillRect(16, 6, 24, 5); g.fillRect(9, 12, 5, 6); g.fillStyle = '#ffb020'; g.fillRect(40, 5, 5, 7); });
+  gun('gun-laser', 48, 14, (g) => { g.fillStyle = '#e8eef5'; rr(g, 6, 3, 34, 7, 3); g.fill(); g.fillStyle = '#2a2e34'; g.fillRect(8, 8, 5, 6); g.fillStyle = '#39e6ff'; g.fillRect(14, 5, 22, 2); g.fillRect(40, 4, 6, 5); });
+  // power-ups
+  const power = (key: string, color: string, draw: (g: CanvasRenderingContext2D) => void) => canvasTex(scene, key, 30, 30, (g) => {
+    const grd = g.createRadialGradient(15, 15, 3, 15, 15, 15); grd.addColorStop(0, '#ffffff'); grd.addColorStop(0.5, color); grd.addColorStop(1, 'rgba(0,0,0,0)');
+    g.fillStyle = grd; g.beginPath(); g.arc(15, 15, 15, 0, Math.PI * 2); g.fill();
+    g.strokeStyle = '#fff'; g.lineWidth = 2; g.beginPath(); g.arc(15, 15, 11, 0, Math.PI * 2); g.stroke();
+    g.fillStyle = '#1a1a2e'; draw(g);
+  });
+  power('pw-shield', '#5ad1ff', (g) => { g.beginPath(); g.moveTo(15, 7); g.lineTo(22, 10); g.quadraticCurveTo(22, 19, 15, 23); g.quadraticCurveTo(8, 19, 8, 10); g.closePath(); g.fill(); });
+  power('pw-speed', '#ffe14a', (g) => { g.beginPath(); g.moveTo(17, 6); g.lineTo(9, 16); g.lineTo(14, 16); g.lineTo(12, 24); g.lineTo(21, 13); g.lineTo(16, 13); g.closePath(); g.fill(); });
+  power('pw-damage', '#ff4b6e', (g) => { g.font = 'bold 12px system-ui, sans-serif'; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText('2×', 15, 16); });
+  canvasTex(scene, 'bubble', 64, 64, (g) => {
+    const grd = g.createRadialGradient(32, 32, 20, 32, 32, 31); grd.addColorStop(0, 'rgba(90,209,255,0)'); grd.addColorStop(0.8, 'rgba(90,209,255,0.25)'); grd.addColorStop(1, 'rgba(180,240,255,0.8)');
+    g.fillStyle = grd; g.beginPath(); g.arc(32, 32, 31, 0, Math.PI * 2); g.fill();
+  });
+  canvasTex(scene, 'beam', 32, 6, (g) => { const grd = g.createLinearGradient(0, 0, 0, 6); grd.addColorStop(0, 'rgba(255,255,255,0)'); grd.addColorStop(0.5, '#ffffff'); grd.addColorStop(1, 'rgba(255,255,255,0)'); g.fillStyle = grd; g.fillRect(0, 0, 32, 6); });
   // projectiles & fx
   canvasTex(scene, 'bullet', 14, 4, (g) => { const grd = g.createLinearGradient(0, 0, 14, 0); grd.addColorStop(0, 'rgba(255,255,255,0)'); grd.addColorStop(1, '#fff'); g.fillStyle = grd; rr(g, 0, 0, 14, 4, 2); g.fill(); });
   canvasTex(scene, 'rocket', 20, 8, (g) => { g.fillStyle = '#d8d8d8'; rr(g, 2, 1, 15, 6, 3); g.fill(); g.fillStyle = '#d33'; g.beginPath(); g.moveTo(16, 1); g.lineTo(20, 4); g.lineTo(16, 7); g.fill(); g.fillStyle = '#555'; g.fillRect(0, 0, 4, 8); });

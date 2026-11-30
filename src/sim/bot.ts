@@ -172,9 +172,9 @@ export class BotBrain {
     const other = me.slots[1 - me.cur];
     if (best && other && (other.mag > 0 || other.res !== 0) && Math.random() < 0.08) {
       const score = (wid: string) => {
-        if (bestD < 180) return ({ shotgun: 5, smg: 4, pistol: 2, sniper: 1, rocket: 0 } as Record<string, number>)[wid] ?? 1;
-        if (bestD > 480) return ({ sniper: 5, rocket: 4, smg: 2, pistol: 2, shotgun: 0 } as Record<string, number>)[wid] ?? 1;
-        return ({ smg: 5, rocket: 4, shotgun: 3, sniper: 3, pistol: 2 } as Record<string, number>)[wid] ?? 1;
+        if (bestD < 180) return ({ flamer: 6, shotgun: 5, smg: 4, laser: 3, pistol: 2, sniper: 1, rocket: 0 } as Record<string, number>)[wid] ?? 1;
+        if (bestD > 480) return ({ sniper: 5, laser: 5, rocket: 4, smg: 2, pistol: 2, shotgun: 0, flamer: 0 } as Record<string, number>)[wid] ?? 1;
+        return ({ smg: 5, laser: 5, rocket: 4, shotgun: 3, sniper: 3, pistol: 2, flamer: 1 } as Record<string, number>)[wid] ?? 1;
       };
       if (slot && score(other.w) > score(slot.w)) f |= IN_SWAP;
     }
@@ -302,6 +302,10 @@ export class BotBrain {
     // hill first in King of the Hill
     if (w.zone && Math.random() < 0.75) return { x: w.zone.x + (Math.random() - 0.5) * w.zone.r, y: w.zone.y + 20 };
     if (me.hp < 50) { const hg = this.healthGoal(w, me); if (hg) return hg; }
+    // grab a nearby power-up
+    for (const p of w.pickups) {
+      if (p.active && p.kind === 'p' && Math.hypot(p.x - me.move.x, p.y - me.move.y) < 700 && Math.random() < 0.7) return { x: p.x, y: p.y + 10 };
+    }
     // weak weapons: go get a better one
     const weak = me.slots.every((sl) => !sl || sl.w === 'pistol' || sl.w === 'smg');
     if (weak && Math.random() < 0.6) {
