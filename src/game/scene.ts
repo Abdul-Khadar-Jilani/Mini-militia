@@ -7,6 +7,7 @@ import type { GameMap } from '../sim/maps.ts';
 import { SF_ALIVE, SF_CROUCH, SF_GROUND, SF_JET, SF_PROT, SF_RELOAD, type GameEvent } from '../sim/types.ts';
 import { WEAPON_IDS, WEAPONS } from '../sim/weapons.ts';
 import { makeMapTextures, makeTextures, tileIndexData } from './textures.ts';
+import { Debris, FloatText } from './fx.ts';
 import type { InputManager } from './input.ts';
 import { type Hud, TEAM_COLORS } from '../ui/hud.ts';
 import { sfx } from '../audio.ts';
@@ -91,6 +92,18 @@ export class GameScene extends Phaser.Scene {
   private fpsEl: HTMLElement | null = null;
   private lastLocal: { x: number; y: number } | null = null;
   private jetSound = false;
+  private debris!: Debris;
+  private ftext!: FloatText;
+  private hitMarkT = 0;
+  private hitMarkHs = false;
+  private streak = 0;
+  private multi = 0;
+  private lastKillT = -99;
+  private anyKill = false;
+  private kickX = 0;
+  private kickY = 0;
+  private heartT = 0;
+  private landInfo = new Map<number, { g: boolean; vy: number; y: number }>();
 
   constructor() { super('game'); }
 
@@ -118,6 +131,9 @@ export class GameScene extends Phaser.Scene {
     this.smoke = this.add.particles(0, 0, 'puff', { emitting: false, speed: { min: 10, max: 80 }, lifespan: { min: 400, max: 900 }, scale: { start: 0.5, end: 1.6 }, alpha: { start: 0.55, end: 0 }, tint: [0x888888, 0xaaaaaa, 0x666666] }).setDepth(25);
     this.blood = this.add.particles(0, 0, 'dot', { emitting: false, speed: { min: 60, max: 220 }, lifespan: { min: 250, max: 500 }, scale: { start: 0.6, end: 0.1 }, tint: [0xd03030, 0xff5050, 0x901010], gravityY: 700 }).setDepth(30);
     this.aimLine = this.add.graphics().setDepth(15);
+    this.debris = new Debris(this, this.map);
+    this.ftext = new FloatText(this);
+    this.streak = this.multi = 0; this.anyKill = false; this.lastKillT = -99; this.landInfo.clear();
 
     this.cameras.main.setBounds(0, 0, this.map.width, this.map.height);
     this.cameras.main.setRoundPixels(false);
@@ -151,7 +167,15 @@ export class GameScene extends Phaser.Scene {
     this.renderProjs();
     this.renderPickups();
     this.updateBullets(dt);
+    this.debris.update(dt);
+    if (this.hitMarkT > 0) this.hitMarkT -= dt;
+    this.kickX *= Math.exp(-dt * 14); this.kickY *= Math.exp(-dt * 14);
     this.updateCamera(local, dt);
+    // low health: pulsing vignette + heartbeat
+    const me0 = client.me;
+    const low = !!me0 && !!me0.alive && me0.hp > 0 && me0.hp < 35 && client.latest?.ph === 0;
+    hud.setLowHp(low);
+    if (low) { this.heartT -= dt; if (this.heartT <= 0) { this.heartT = 0.9; sfx.heartbeat(); } } else this.heartT = 0;
 
     const fuel = local ? local.m.fuel : client.me?.f ?? 0;
     hud.update(client, this.view, local, fuel, dt);
@@ -213,6 +237,14 @@ export class GameScene extends Phaser.Scene {
       sp.legR.rotation = -swing * facing * (ground ? 1 : -1);
       sp.gun.rotation = facing > 0 ? aim : Math.PI - aim;
       sp.flame.setVisible(jet);
+      // landing / running dust
+      const li = this.landInfo.get(vp.id) ?? { g: ground, vy: 0, y };
+      const fallV = (y - li.y) / Math.max(0.001, this.game.loop.delta / 1000);
+      if (ground && !li.g && li.vy > 250) {
+        this.smoke.explode(Math.min(6, 2 + (li.vy / 200) | 0), x, y);
+        if (isMe) sfx.land(Math.min(1, li.vy / 700));
+      } else if (ground && Math.abs(vx) > 180 && this.frame % 9 === 0) this.smoke.emitParticleAt(x - Math.sign(vx) * 8, y - 2, 1);
+      this.landInfo.set(vp.id, { g: ground, vy: ground ? 0 : fallV, y });
       if (jet) { sp.flame.scaleY = 0.7 + Math.random() * 0.5; if (this.frame % 4 === 0) this.smoke.emitParticleAt(x - 9 * facing, y + 6 + dy, 1); }
       const prot = !!(flags & SF_PROT);
       sp.c.alpha = prot ? (Math.floor(now / 100) % 2 ? 0.35 : 0.85) : 1;
@@ -240,6 +272,12 @@ export class GameScene extends Phaser.Scene {
         this.aimLine.strokeCircle(rx, ry, 7);
         this.aimLine.lineBetween(rx - 11, ry, rx - 4, ry); this.aimLine.lineBetween(rx + 4, ry, rx + 11, ry);
         this.aimLine.lineBetween(rx, ry - 11, rx, ry - 4); this.aimLine.lineBetween(rx, ry + 4, rx, ry + 11);
+        if (this.hitMarkT > 0) {
+          const k = 6 + (0.18 - this.hitMarkT) * 40;
+          this.aimLine.lineStyle(3, this.hitMarkHs ? 0xffd23c : 0xffffff, Math.min(1, this.hitMarkT / 0.1));
+          this.aimLine.lineBetween(rx - k - 6, ry - k - 6, rx - k, ry - k); this.aimLine.lineBetween(rx + k + 6, ry - k - 6, rx + k, ry - k);
+          this.aimLine.lineBetween(rx - k - 6, ry + k + 6, rx - k, ry + k); this.aimLine.lineBetween(rx + k + 6, ry + k + 6, rx + k, ry + k);
+        }
       }
       if (sl && (WEAPON_IDS[sl[0]] === 'sniper' || this.ctx.input.zoom)) {
         const sy = local.y - (local.m.crouch ? PH_CROUCH : PH) * 0.68;
@@ -348,9 +386,19 @@ export class GameScene extends Phaser.Scene {
         if (e.w === 'rocket') {
           const sp = this.sprites.get(e.o);
           if (sp) this.flash(sp.c.x, sp.c.y - 30, 0, 1.4);
-        }
+        } else if (e.w === 'shotgun' || e.w === 'sniper') this.smoke.explode(2, fx, fy);
         const v = e.o === c.pid ? 1 : this.hearVol(fx, fy) * 0.8;
         sfx.shot(e.w, v);
+        const shooter = this.sprites.get(e.o);
+        if (shooter && e.w !== 'rocket' && v > 0.2) {
+          const f = shooter.c.scaleX;
+          this.debris.spawn('casing', shooter.c.x + f * 4, shooter.c.y - 32, -f * (60 + Math.random() * 90), -160 - Math.random() * 120, 1.4, e.w === 'shotgun' ? 0xd04040 : 0xffffff, e.w === 'sniper' ? 1.4 : 1);
+        }
+        if (e.o === c.pid && e.b.length) {
+          const kick = { pistol: 3, smg: 2, shotgun: 10, sniper: 14, rocket: 9 }[e.w] ?? 3;
+          const sp = Math.hypot(e.b[0][3], e.b[0][4]) || 1;
+          this.kickX -= (e.b[0][3] / sp) * kick; this.kickY -= (e.b[0][4] / sp) * kick;
+        }
         if (e.o === c.pid && e.w !== 'pistol' && e.w !== 'smg') this.cameras.main.shake(70, e.w === 'shotgun' ? 0.004 : 0.003);
         break;
       }
@@ -367,6 +415,10 @@ export class GameScene extends Phaser.Scene {
         this.tweens.add({ targets: ring, scale: (e.r / 32) * 1.1, alpha: 0, duration: 350, onComplete: () => ring.destroy() });
         const fl = this.add.image(e.x, e.y, 'flash').setDepth(31).setScale(e.r / 14);
         this.tweens.add({ targets: fl, alpha: 0, duration: 250, onComplete: () => fl.destroy() });
+        for (let i = 0; i < 7; i++) {
+          const a = Math.random() * Math.PI * 2, sp = 200 + Math.random() * 300;
+          this.debris.spawn('chunk', e.x, e.y, Math.cos(a) * sp, Math.sin(a) * sp - 200, 1.6, i % 2 ? this.map.theme.rock : this.map.theme.rockDark, 1 + Math.random());
+        }
         const v = this.hearVol(e.x, e.y);
         sfx.boom(Math.max(0.15, v));
         if (v > 0.5) this.cameras.main.shake(220, 0.012 * v);
@@ -374,7 +426,13 @@ export class GameScene extends Phaser.Scene {
       }
       case 'hurt':
         if (e.v === c.pid) { this.ctx.hud.hurt(); sfx.hurt(); if (controls.touch !== 'off') navigator.vibrate?.(e.d > 40 ? 60 : 25); }
-        else if (e.a === c.pid) sfx.hit();
+        else if (e.a === c.pid) {
+          sfx.hit();
+          if (e.hs) sfx.headshot();
+          this.hitMarkT = 0.18; this.hitMarkHs = !!e.hs;
+        }
+        if (e.a === c.pid && e.v !== c.pid) this.ftext.show(e.x, e.y - 14, String(e.d), e.hs ? '#ffd23c' : '#ffffff', e.hs ? 19 : 15);
+        else if (e.v === c.pid) this.ftext.show(e.x, e.y - 14, '-' + e.d, '#ff6b6b', 13);
         this.blood.explode(Math.min(10, 2 + (e.d / 10) | 0), e.x, e.y);
         break;
       case 'kill': {
@@ -385,7 +443,29 @@ export class GameScene extends Phaser.Scene {
         if (e.v === c.pid) { this.ctx.hud.lastKiller = e.a !== e.v ? ka?.name ?? '' : ''; sfx.death(); }
         else if (e.a === c.pid) sfx.kill();
         const sp = this.sprites.get(e.v);
-        if (sp) { this.blood.explode(16, sp.c.x, sp.c.y - 24); this.smoke.explode(4, sp.c.x, sp.c.y - 20); }
+        if (sp) {
+          this.blood.explode(16, sp.c.x, sp.c.y - 24); this.smoke.explode(4, sp.c.x, sp.c.y - 20);
+          const dir = Math.random() < 0.5 ? -1 : 1;
+          this.debris.spawn('helmet', sp.c.x, sp.c.y - 46, dir * (80 + Math.random() * 120), -380, 2.5, sp.color, 1, 0.4);
+          if (sp.gun.visible) this.debris.spawn(sp.gun.texture.key, sp.c.x, sp.c.y - 30, -dir * (60 + Math.random() * 100), -260, 2.5, 0xffffff, 0.9, 0.3);
+        }
+        const now = this.time.now / 1000;
+        if (e.a === c.pid && e.v !== c.pid) {
+          this.multi = now - this.lastKillT < 4 ? this.multi + 1 : 1;
+          this.lastKillT = now;
+          this.streak++;
+          const multiNames = ['DOUBLE KILL', 'TRIPLE KILL', 'MULTI KILL', 'MEGA KILL'];
+          const streakNames: Record<number, string> = { 3: 'KILLING SPREE', 5: 'RAMPAGE', 7: 'UNSTOPPABLE', 10: 'LEGENDARY' };
+          let msg = '';
+          let lvl = 0;
+          if (this.multi >= 2) { msg = multiNames[Math.min(this.multi - 2, 3)]; lvl = this.multi; }
+          else if (streakNames[this.streak]) { msg = streakNames[this.streak]; lvl = this.streak / 2; }
+          else if (!this.anyKill) { msg = 'FIRST BLOOD'; lvl = 1; }
+          if (msg) { this.ctx.hud.announce(msg, e.hs ? 'Headshot' : `${this.streak} kills in a row`); sfx.streak(lvl); }
+          else if (e.hs) this.ctx.hud.announce('HEADSHOT', '', true);
+        }
+        if (e.v === c.pid) { this.streak = 0; this.multi = 0; }
+        if (e.a !== e.v) this.anyKill = true;
         break;
       }
       case 'pick': if (e.p === c.pid) sfx.pickup(); break;
@@ -431,7 +511,7 @@ export class GameScene extends Phaser.Scene {
     this.camX += (tx - this.camX) * k;
     this.camY += (ty - this.camY) * k;
     if (local && Math.hypot(local.x - this.camX, local.y - this.camY) > 1500) { this.camX = tx; this.camY = ty; }
-    cam.centerOn(this.camX, this.camY);
+    cam.centerOn(this.camX + this.kickX, this.camY + this.kickY);
     if (local) this.lastDeath = { x: local.x, y: local.y };
     // parallax hills: scroll-factor-0 objects are scaled around the screen centre
     const vw = W / z, vh = H / z;

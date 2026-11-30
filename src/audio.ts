@@ -90,6 +90,10 @@ export const sfx = {
   melee() { noise(0.12, 900, 3, 0.35, 'bandpass', 300); },
   spawn() { tone(300, 0.2, 0.1, 'sine', 900); },
   click() { tone(800, 0.03, 0.08, 'triangle'); },
+  streak(level: number) { const base = 440 + level * 80; [0, 1, 2].forEach((i) => tone(base * (1 + i * 0.26), 0.12, 0.13, 'square', 0, i * 0.07)); },
+  heartbeat() { tone(60, 0.12, 0.35, 'sine', 40); tone(55, 0.12, 0.3, 'sine', 35, 0.18); },
+  land(v = 1) { noise(0.08, 500, 1, 0.12 * v, 'lowpass', 150); },
+  headshot() { tone(1800, 0.05, 0.12, 'square', 1200); tone(2400, 0.06, 0.1, 'square', 0, 0.04); },
   end() { [523, 659, 784, 1046].forEach((f, i) => tone(f, 0.2, 0.15, 'triangle', 0, i * 0.12)); },
   jet(on: boolean) {
     if (!ctx || !jetGain) return;

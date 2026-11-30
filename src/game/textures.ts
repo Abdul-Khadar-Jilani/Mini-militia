@@ -84,6 +84,8 @@ export function makeTextures(scene: Phaser.Scene) {
   canvasTex(scene, 'puff', 32, 32, (g) => { const grd = g.createRadialGradient(16, 16, 2, 16, 16, 16); grd.addColorStop(0, 'rgba(255,255,255,0.9)'); grd.addColorStop(1, 'rgba(255,255,255,0)'); g.fillStyle = grd; g.fillRect(0, 0, 32, 32); });
   canvasTex(scene, 'ring', 64, 64, (g) => { g.strokeStyle = '#fff'; g.lineWidth = 6; g.beginPath(); g.arc(32, 32, 28, 0, Math.PI * 2); g.stroke(); });
   canvasTex(scene, 'flash', 24, 24, (g) => { const grd = g.createRadialGradient(12, 12, 1, 12, 12, 12); grd.addColorStop(0, '#fff'); grd.addColorStop(0.4, 'rgba(255,220,120,0.9)'); grd.addColorStop(1, 'rgba(255,140,0,0)'); g.fillStyle = grd; g.fillRect(0, 0, 24, 24); });
+  canvasTex(scene, 'casing', 6, 3, (g) => { g.fillStyle = '#e8c060'; g.fillRect(0, 0, 6, 3); g.fillStyle = '#a07830'; g.fillRect(0, 0, 1.5, 3); });
+  canvasTex(scene, 'chunk', 6, 6, (g) => { g.fillStyle = '#fff'; g.beginPath(); g.moveTo(0, 2); g.lineTo(3, 0); g.lineTo(6, 3); g.lineTo(4, 6); g.lineTo(1, 5); g.fill(); });
   canvasTex(scene, 'medkit', 22, 18, (g) => { g.fillStyle = '#fff'; rr(g, 1, 1, 20, 16, 4); g.fill(); g.strokeStyle = '#333'; g.lineWidth = 1.5; g.stroke(); g.fillStyle = '#e33'; g.fillRect(9, 4, 4, 10); g.fillRect(6, 7, 10, 4); });
   canvasTex(scene, 'glow', 48, 20, (g) => { const grd = g.createRadialGradient(24, 10, 1, 24, 10, 24); grd.addColorStop(0, 'rgba(255,255,200,0.55)'); grd.addColorStop(1, 'rgba(255,255,200,0)'); g.fillStyle = grd; g.fillRect(0, 0, 48, 20); });
 }

@@ -172,6 +172,25 @@ export class Hud {
     while (this.feed.length > 5) this.feed.shift()!.el.remove();
   }
 
+  private lowOn = false;
+  setLowHp(v: boolean) {
+    if (v === this.lowOn) return;
+    this.lowOn = v;
+    this.els['hurt-flash'].classList.toggle('low', v);
+  }
+
+  private annTimer: ReturnType<typeof setTimeout> | null = null;
+  announce(text: string, sub = '', small = false) {
+    let el = this.root.querySelector('.announce') as HTMLElement | null;
+    if (!el) { el = document.createElement('div'); el.className = 'announce'; this.root.appendChild(el); }
+    el.className = 'announce' + (small ? ' small' : '');
+    el.innerHTML = `<b>${esc(text)}</b>${sub ? `<span>${esc(sub)}</span>` : ''}`;
+    void el.offsetWidth;
+    el.classList.add('on');
+    if (this.annTimer) clearTimeout(this.annTimer);
+    this.annTimer = setTimeout(() => el!.classList.remove('on'), small ? 900 : 1800);
+  }
+
   hurt() {
     const f = this.els['hurt-flash'];
     f.classList.remove('on');

@@ -65,7 +65,7 @@ export type GameEvent =
   | { e: 'bx'; k: number; id: number; x: number; y: number }
   | { e: 'boom'; k: number; x: number; y: number; r: number }
   | { e: 'kill'; k: number; a: number; v: number; w: string; hs: boolean }
-  | { e: 'hurt'; k: number; v: number; a: number; d: number; x: number; y: number }
+  | { e: 'hurt'; k: number; v: number; a: number; d: number; x: number; y: number; hs?: boolean }
   | { e: 'pick'; k: number; p: number; w: string }
   | { e: 'melee'; k: number; p: number }
   | { e: 'throw'; k: number; p: number }

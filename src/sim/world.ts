@@ -564,7 +564,7 @@ export class World {
     v.move.vx += kx;
     v.move.vy += ky;
     if (ky < -50) v.move.onGround = false;
-    this.events.push({ e: 'hurt', k: this.tick, v: v.id, a: attackerId, d: Math.round(amount), x: Math.round(v.move.x), y: Math.round(v.move.y - 30) });
+    this.events.push({ e: 'hurt', k: this.tick, v: v.id, a: attackerId, d: Math.round(amount), x: Math.round(v.move.x), y: Math.round(v.move.y - 30), hs });
     if (v.hp <= 0) this.kill(v, a ?? null, w, hs);
   }
 

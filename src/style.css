@@ -222,3 +222,10 @@ h3.sub { margin: 12px 0 6px; font-size: .85rem; text-transform: uppercase; lette
 .share-link { font-size: .8rem; color: var(--muted); word-break: break-all; user-select: all; -webkit-user-select: all; }
 .share-qr { background: #fff; padding: 6px; border-radius: 8px; line-height: 0; }
 .share-qr canvas { width: 130px; height: auto; image-rendering: pixelated; }
+.hurt-flash.low { animation: lowhp 0.9s ease-in-out infinite; }
+@keyframes lowhp { 0%, 100% { opacity: .35; } 50% { opacity: .85; } }
+.announce { position: absolute; left: 50%; top: 24%; transform: translate(-50%, -50%) scale(.6); text-align: center; opacity: 0; transition: opacity .25s, transform .25s cubic-bezier(.2,1.6,.4,1); pointer-events: none; }
+.announce.on { opacity: 1; transform: translate(-50%, -50%) scale(1); }
+.announce b { display: block; font-size: clamp(22px, 4.5vw, 40px); font-weight: 900; letter-spacing: .08em; color: var(--accent); text-shadow: 0 3px 0 #a04a10, 0 6px 16px rgba(0,0,0,.6); font-style: italic; }
+.announce span { font-size: 14px; color: #fff; }
+.announce.small b { font-size: clamp(16px, 3vw, 24px); color: #ffd23c; }
