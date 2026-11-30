@@ -16,10 +16,10 @@ function seg(name: string, label: string, opts: Opt[], value: string | number) {
 export function renderHostSettings(el: HTMLElement, s: MatchSettings, onChange: () => void) {
   const draw = () => {
     el.innerHTML = `
-      ${seg('mode', 'Mode', [['ffa', 'Free-for-all'], ['tdm', 'Team deathmatch']], s.mode)}
+      ${seg('mode', 'Mode', [['ffa', 'Free-for-all'], ['tdm', 'Team deathmatch'], ['koth', 'King of the Hill']], s.mode)}
       <div class="field"><label>Map</label><div class="seg maps" data-name="map">${MAP_DEFS.map((m) => `<button type="button" data-v="${m.id}" class="${m.id === s.map ? 'on' : ''}" style="--a:#${m.theme.sky[0].toString(16).padStart(6, '0')};--b:#${m.theme.sky[1].toString(16).padStart(6, '0')}">${esc(m.name)}</button>`).join('')}</div></div>
       ${seg('timeLimit', 'Time limit', [[0, 'None'], [3, '3 min'], [5, '5 min'], [10, '10 min'], [15, '15 min']], s.timeLimit)}
-      ${seg('killLimit', 'Kill limit', [[0, 'None'], [10, '10'], [20, '20'], [30, '30'], [50, '50']], s.killLimit)}
+      ${seg('killLimit', s.mode === 'koth' ? 'Score limit (hill points = ×5)' : 'Kill limit', [[0, 'None'], [10, '10'], [20, '20'], [30, '30'], [50, '50']], s.killLimit)}
       ${seg('maxPlayers', 'Max players', [[2, '2'], [3, '3'], [4, '4'], [5, '5'], [6, '6']], s.maxPlayers)}
       ${seg('bots', 'Bots (fill empty slots)', [[0, '0'], [1, '1'], [2, '2'], [3, '3'], [4, '4'], [5, '5']], s.bots)}
       ${seg('botDifficulty', 'Bot skill', [['easy', 'Easy'], ['medium', 'Medium'], ['hard', 'Hard']], s.botDifficulty)}

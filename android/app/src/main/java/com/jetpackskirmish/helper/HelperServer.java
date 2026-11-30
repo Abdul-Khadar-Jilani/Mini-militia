@@ -318,7 +318,8 @@ public final class HelperServer {
         Map<String, Object> o = new LinkedHashMap<>();
         o.put("name", str(m.get("name"), 32, "Game"));
         o.put("host", str(m.get("host"), 16, ""));
-        o.put("mode", "tdm".equals(m.get("mode")) ? "tdm" : "ffa");
+        Object md = m.get("mode");
+        o.put("mode", "tdm".equals(md) || "koth".equals(md) ? md : "ffa");
         o.put("map", str(m.get("map"), 24, ""));
         o.put("players", clamp(m.get("players"), 0, 99, 1));
         o.put("max", clamp(m.get("max"), 1, 99, 6));

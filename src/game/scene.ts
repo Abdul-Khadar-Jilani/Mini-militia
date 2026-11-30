@@ -5,6 +5,7 @@ import { segmentWallT } from '../sim/world.ts';
 import { PH, PH_CROUCH, TILE } from '../sim/constants.ts';
 import type { GameMap } from '../sim/maps.ts';
 import { SF_ALIVE, SF_CROUCH, SF_GROUND, SF_JET, SF_PROT, SF_RELOAD, type GameEvent } from '../sim/types.ts';
+import { isTeamMode } from '../sim/types.ts';
 import { WEAPON_IDS, WEAPONS } from '../sim/weapons.ts';
 import { makeMapTextures, makeTextures, tileIndexData } from './textures.ts';
 import { Debris, FloatText } from './fx.ts';
@@ -93,6 +94,7 @@ export class GameScene extends Phaser.Scene {
   private lastLocal: { x: number; y: number } | null = null;
   private jetSound = false;
   private debris!: Debris;
+  private zoneGfx!: Phaser.GameObjects.Graphics;
   private ftext!: FloatText;
   private hitMarkT = 0;
   private hitMarkHs = false;
@@ -131,6 +133,7 @@ export class GameScene extends Phaser.Scene {
     this.smoke = this.add.particles(0, 0, 'puff', { emitting: false, speed: { min: 10, max: 80 }, lifespan: { min: 400, max: 900 }, scale: { start: 0.5, end: 1.6 }, alpha: { start: 0.55, end: 0 }, tint: [0x888888, 0xaaaaaa, 0x666666] }).setDepth(25);
     this.blood = this.add.particles(0, 0, 'dot', { emitting: false, speed: { min: 60, max: 220 }, lifespan: { min: 250, max: 500 }, scale: { start: 0.6, end: 0.1 }, tint: [0xd03030, 0xff5050, 0x901010], gravityY: 700 }).setDepth(30);
     this.aimLine = this.add.graphics().setDepth(15);
+    this.zoneGfx = this.add.graphics().setDepth(4);
     this.debris = new Debris(this, this.map);
     this.ftext = new FloatText(this);
     this.streak = this.multi = 0; this.anyKill = false; this.lastKillT = -99; this.landInfo.clear();
@@ -168,6 +171,7 @@ export class GameScene extends Phaser.Scene {
     this.renderPickups();
     this.updateBullets(dt);
     this.debris.update(dt);
+    this.renderZone(local);
     if (this.hitMarkT > 0) this.hitMarkT -= dt;
     this.kickX *= Math.exp(-dt * 14); this.kickY *= Math.exp(-dt * 14);
     this.updateCamera(local, dt);
@@ -190,7 +194,7 @@ export class GameScene extends Phaser.Scene {
   // ------------------------------------------------------------------ players
   private renderPlayers(local: ReturnType<ClientSession['localPos']>) {
     const c = this.ctx.client;
-    const tdm = c.settings?.mode === 'tdm';
+    const tdm = isTeamMode(c.settings?.mode);
     const now = this.time.now;
     const seen = this.frame;
     for (const vp of this.view) {
@@ -288,6 +292,33 @@ export class GameScene extends Phaser.Scene {
         const f = t < 0 ? 1 : t;
         this.aimLine.lineStyle(1.5, 0xff3030, 0.45);
         this.aimLine.lineBetween(local.x + Math.cos(a) * 30, sy + Math.sin(a) * 30, local.x + (x1 - local.x) * f, sy + (y1 - sy) * f);
+      }
+    }
+  }
+
+  private renderZone(local: { x: number; y: number } | null) {
+    const g = this.zoneGfx;
+    g.clear();
+    const z = this.ctx.client.latest?.z;
+    if (!z) return;
+    const [x, y, r, holder] = z;
+    const col = holder === 0 || holder === 1 ? TEAM_COLORS[holder] : holder === 2 ? 0xffffff : 0xffd23c;
+    const pulse = 0.5 + Math.sin(this.time.now / 250) * 0.15;
+    g.fillStyle(col, 0.12 + (holder === 2 ? pulse * 0.2 : 0));
+    g.fillCircle(x, y, r);
+    g.lineStyle(3, col, 0.7);
+    g.strokeCircle(x, y, r);
+    g.lineStyle(2, col, 0.35);
+    g.strokeCircle(x, y, r * (0.55 + ((this.time.now / 1200) % 1) * 0.45));
+    // arrow towards the hill when it is far away
+    if (local) {
+      const dx = x - local.x, dy = y - (local.y - 30);
+      const d = Math.hypot(dx, dy);
+      if (d > r + 140) {
+        const a = Math.atan2(dy, dx);
+        const ax = local.x + Math.cos(a) * 70, ay = local.y - 30 + Math.sin(a) * 70;
+        g.fillStyle(col, 0.85);
+        g.fillTriangle(ax + Math.cos(a) * 12, ay + Math.sin(a) * 12, ax + Math.cos(a + 2.5) * 9, ay + Math.sin(a + 2.5) * 9, ax + Math.cos(a - 2.5) * 9, ay + Math.sin(a - 2.5) * 9);
       }
     }
   }
@@ -437,7 +468,7 @@ export class GameScene extends Phaser.Scene {
         break;
       case 'kill': {
         const ka = c.roster.get(e.a), kv = c.roster.get(e.v);
-        const tdm = c.settings?.mode === 'tdm';
+        const tdm = isTeamMode(c.settings?.mode);
         const col = (r: typeof ka) => colorHex(r ? (tdm ? TEAM_COLORS[r.team] ?? r.color : r.color) : 0xffffff);
         this.ctx.hud.addKill(ka?.name ?? '?', col(ka), kv?.name ?? '?', col(kv), e.w, e.hs, e.a === c.pid || e.v === c.pid);
         if (e.v === c.pid) { this.ctx.hud.lastKiller = e.a !== e.v ? ka?.name ?? '' : ''; sfx.death(); }
@@ -481,6 +512,9 @@ export class GameScene extends Phaser.Scene {
         if (e.p === c.pid) { sfx.spawn(); this.ctx.hud.lastKiller = ''; }
         break;
       }
+      case 'zone':
+        if (this.ctx.client.latest?.z) { this.ctx.hud.announce('THE HILL MOVED', 'Follow the arrow ⛰'); sfx.streak(1); }
+        break;
       case 'end':
         sfx.end();
         this.ctx.onEnd(e.winner);

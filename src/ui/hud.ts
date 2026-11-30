@@ -2,6 +2,7 @@ import type { ClientSession, ViewPlayer } from '../net/client.ts';
 import type { GameMap } from '../sim/maps.ts';
 import { WEAPON_IDS, WEAPONS } from '../sim/weapons.ts';
 import { SF_ALIVE } from '../sim/types.ts';
+import { isTeamMode } from '../sim/types.ts';
 import { colorHex } from '../settings.ts';
 import { esc } from './dom.ts';
 
@@ -118,10 +119,16 @@ export class Hud {
     if (s) {
       const tl = s.tl;
       this.set('timer', tl >= 0 ? `${Math.floor(tl / 60)}:${String(tl % 60).padStart(2, '0')}` : '∞');
-      const lim = c.settings?.killLimit ? ` / ${c.settings.killLimit}` : '';
-      if (c.settings?.mode === 'tdm') {
+      const koth = c.settings?.mode === 'koth';
+      const lim = c.settings?.killLimit ? ` / ${koth ? c.settings.killLimit * 5 : c.settings.killLimit}` : '';
+      if (isTeamMode(c.settings?.mode)) {
         const myTeam = c.roster.get(c.pid)?.team ?? -1;
-        const tag = myTeam >= 0 ? `<div class="myteam" style="color:${colorHex(TEAM_COLORS[myTeam])}">You are ${TEAM_NAMES[myTeam]}</div>` : '';
+        let tag = myTeam >= 0 ? `<div class="myteam" style="color:${colorHex(TEAM_COLORS[myTeam])}">You are ${TEAM_NAMES[myTeam]}</div>` : '';
+        if (koth && s.z) {
+          const h = s.z[3];
+          const who = h === 2 ? 'Contested!' : h >= 0 ? `${TEAM_NAMES[h]} holds the hill` : 'Hill is free';
+          tag += `<div class="hillinfo" style="color:${h === 0 || h === 1 ? colorHex(TEAM_COLORS[h]) : '#fff'}">⛰ ${who} · moves in ${s.z[4]}s</div>`;
+        }
         this.set('score', `<span style="color:${colorHex(TEAM_COLORS[0])}">${TEAM_NAMES[0]} ${s.ts[0]}</span> : <span style="color:${colorHex(TEAM_COLORS[1])}">${s.ts[1]} ${TEAM_NAMES[1]}</span><small>${lim}</small>${tag}`);
       } else {
         const mine = c.roster.get(c.pid);
@@ -145,9 +152,15 @@ export class Hud {
       for (const p of players) {
         if (!(p.flags & SF_ALIVE) || p.id === c.pid) continue;
         const r = c.roster.get(p.id);
-        const col = c.settings?.mode === 'tdm' && r ? TEAM_COLORS[r.team] ?? 0xffffff : r?.color ?? 0xffffff;
+        const col = isTeamMode(c.settings?.mode) && r ? TEAM_COLORS[r.team] ?? 0xffffff : r?.color ?? 0xffffff;
         g.fillStyle = colorHex(col);
         g.fillRect(p.x * k - 2, (p.y - 22) * k - 2, 4, 4);
+      }
+      const z = c.latest?.z;
+      if (z) {
+        g.strokeStyle = z[3] === 0 || z[3] === 1 ? colorHex(TEAM_COLORS[z[3]]) : '#ffffff';
+        g.lineWidth = 2;
+        g.beginPath(); g.arc(z[0] * k, z[1] * k, Math.max(4, z[2] * k), 0, Math.PI * 2); g.stroke();
       }
       if (localPos) {
         g.fillStyle = '#fff';
@@ -218,7 +231,7 @@ export class Hud {
 
 export function scoreboardHtml(c: ClientSession): string {
   const rows = [...c.roster.values()].sort((a, b) => b.kills - a.kills || a.deaths - b.deaths);
-  const tdm = c.settings?.mode === 'tdm';
+  const tdm = isTeamMode(c.settings?.mode);
   const table = (list: typeof rows, title = '') => `
     ${title}
     <table><tr><th></th><th>Player</th><th>K</th><th>D</th></tr>

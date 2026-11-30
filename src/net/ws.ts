@@ -21,7 +21,7 @@ export async function lanServerAvailable(): Promise<boolean> {
 
 export function lanInfo(): LanInfo | null { return info; }
 
-export interface GameMeta { name: string; host: string; mode: 'ffa' | 'tdm'; map: string; players: number; max: number; locked: boolean; playing: boolean }
+export interface GameMeta { name: string; host: string; mode: 'ffa' | 'tdm' | 'koth'; map: string; players: number; max: number; locked: boolean; playing: boolean }
 export interface GameEntry extends GameMeta { id: number }
 
 export async function listGames(): Promise<GameEntry[]> {

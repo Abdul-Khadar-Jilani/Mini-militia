@@ -142,7 +142,7 @@ let nextClient = 1;
 function cleanMeta(m) {
   const str = (v, n) => String(v ?? '').slice(0, n);
   return {
-    name: str(m.name, 32) || 'Game', host: str(m.host, 16), mode: m.mode === 'tdm' ? 'tdm' : 'ffa', map: str(m.map, 24),
+    name: str(m.name, 32) || 'Game', host: str(m.host, 16), mode: m.mode === 'tdm' || m.mode === 'koth' ? m.mode : 'ffa', map: str(m.map, 24),
     players: Math.max(0, Math.min(99, Number(m.players) | 0)), max: Math.max(1, Math.min(99, Number(m.max) | 0)),
     locked: !!m.locked, playing: !!m.playing,
   };

@@ -1,6 +1,8 @@
 import type { WeaponId } from './weapons.ts';
 
-export type Mode = 'ffa' | 'tdm';
+export type Mode = 'ffa' | 'tdm' | 'koth';
+export const isTeamMode = (m: Mode | string | undefined) => m === 'tdm' || m === 'koth';
+export const MODE_NAMES: Record<string, string> = { ffa: 'Free-for-all', tdm: 'Team deathmatch', koth: 'King of the Hill' };
 export type Difficulty = 'easy' | 'medium' | 'hard';
 
 export interface MatchSettings {
@@ -71,6 +73,7 @@ export type GameEvent =
   | { e: 'throw'; k: number; p: number }
   | { e: 'spawn'; k: number; p: number }
   | { e: 'reload'; k: number; p: number }
+  | { e: 'zone'; k: number; x: number; y: number }
   | { e: 'end'; k: number; winner: string };
 
 /** snapshot player tuple: [id, x, y, aim*100, flags, hp, weaponIndex, vx] */
@@ -98,6 +101,7 @@ export interface Snapshot {
   P: SnapPlayer[];
   R: number[][]; // projectiles [id, type(0 rocket,1 grenade), x, y, rot]
   K: number[][]; // pickups [id, type(0 health, 1+ weapon index+1), x, y]
-  ts: [number, number]; // team scores
+  ts: [number, number]; // team scores (kills, or hill points in King of the Hill)
+  z?: [number, number, number, number, number]; // hill zone: x, y, radius, holder (-1 none, 0/1 team, 2 contested), seconds until it moves
   me?: SnapMe;
 }

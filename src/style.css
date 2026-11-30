@@ -229,3 +229,4 @@ h3.sub { margin: 12px 0 6px; font-size: .85rem; text-transform: uppercase; lette
 .announce b { display: block; font-size: clamp(22px, 4.5vw, 40px); font-weight: 900; letter-spacing: .08em; color: var(--accent); text-shadow: 0 3px 0 #a04a10, 0 6px 16px rgba(0,0,0,.6); font-style: italic; }
 .announce span { font-size: 14px; color: #fff; }
 .announce.small b { font-size: clamp(16px, 3vw, 24px); color: #ffd23c; }
+.hillinfo { font-size: 12px; }

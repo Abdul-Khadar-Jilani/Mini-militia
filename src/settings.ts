@@ -45,7 +45,7 @@ export function saveHostSettings() { save('js.host', hostSettings); }
 export function sanitizeSettings(s: MatchSettings): MatchSettings {
   const clamp = (n: number, a: number, b: number, d: number) => (Number.isFinite(n) ? Math.min(b, Math.max(a, n)) : d);
   const r: MatchSettings = {
-    mode: s.mode === 'tdm' ? 'tdm' : 'ffa',
+    mode: s.mode === 'tdm' || s.mode === 'koth' ? s.mode : 'ffa',
     map: MAP_DEFS.some((m) => m.id === s.map) ? s.map : MAP_DEFS[0].id,
     timeLimit: clamp(+s.timeLimit, 0, 60, 5),
     killLimit: clamp(+s.killLimit, 0, 200, 20),

@@ -4,7 +4,7 @@ import { type MoveState, heightOf, newMoveState, stepMovement } from './physics.
 import {
   type GameEvent, type MatchSettings, type PlayerInput, type RosterEntry, type SnapMe, type SnapPlayer, type Snapshot,
   EDGE_MASK, IN_DOWN, IN_FIRE, IN_GRENADE, IN_JET, IN_MELEE, IN_PICKUP, IN_RELOAD, IN_SWAP,
-  SF_ALIVE, SF_CROUCH, SF_GROUND, SF_JET, SF_PROT, SF_RELOAD, emptyInput,
+  SF_ALIVE, SF_CROUCH, SF_GROUND, SF_JET, SF_PROT, SF_RELOAD, emptyInput, isTeamMode,
 } from './types.ts';
 import { GRENADE, HEADSHOT_MULT, MELEE, ROCKET_SPLASH, WEAPON_IDS, WEAPONS, type WeaponId } from './weapons.ts';
 import { BotBrain } from './bot.ts';
@@ -105,6 +105,17 @@ export class World {
   rosterDirty = true;
   private nextId = 1;
   private nextEntity = 1;
+  // King of the Hill
+  zone: { x: number; y: number; r: number } | null = null;
+  zoneHolder = -1;
+  zoneT = 0;
+  hill: [number, number] = [0, 0];
+  private hillAcc = 0;
+  private zoneIdx = -1;
+
+  get teams(): boolean { return isTeamMode(this.settings.mode); }
+  /** KOTH points needed to win (kill limit × 5), 0 = none */
+  get hillTarget(): number { return this.settings.killLimit > 0 ? this.settings.killLimit * 5 : 0; }
 
   constructor(settings: MatchSettings) {
     this.settings = { ...settings, weapons: settings.weapons.length ? [...settings.weapons] : ['pistol'] };
@@ -115,6 +126,47 @@ export class World {
       const p = this.mkPickup('w', this.randomPickupWeapon(), s.x, s.y);
       this.pickups.push(p);
     }
+    if (this.settings.mode === 'koth') this.moveZone();
+  }
+
+  private zoneSpots(): { x: number; y: number }[] {
+    const spots = [...this.map.weaponSpots, ...this.map.healthSpots].map((s) => ({ x: s.x, y: s.y - 20 }));
+    // prefer central spots: the hill should be contested
+    const cx = this.map.width / 2;
+    return spots.sort((a, b) => Math.abs(a.x - cx) - Math.abs(b.x - cx)).slice(0, Math.max(3, Math.ceil(spots.length * 0.6)));
+  }
+
+  private moveZone() {
+    const spots = this.zoneSpots();
+    if (!spots.length) return;
+    let i = Math.floor(Math.random() * spots.length);
+    if (i === this.zoneIdx && spots.length > 1) i = (i + 1) % spots.length;
+    this.zoneIdx = i;
+    this.zone = { x: spots[i].x, y: spots[i].y, r: 115 };
+    this.zoneT = 60;
+    this.events.push({ e: 'zone', k: this.tick, x: Math.round(this.zone.x), y: Math.round(this.zone.y) });
+  }
+
+  private stepZone() {
+    const z = this.zone;
+    if (!z) return;
+    const inside = [false, false];
+    for (const p of this.players.values()) {
+      if (!p.alive || p.team < 0) continue;
+      if (Math.hypot(p.move.x - z.x, p.move.y - heightOf(p.move) / 2 - z.y) < z.r) inside[p.team] = true;
+    }
+    this.zoneHolder = inside[0] && inside[1] ? 2 : inside[0] ? 0 : inside[1] ? 1 : -1;
+    this.hillAcc += DT;
+    while (this.hillAcc >= 1) {
+      this.hillAcc -= 1;
+      if (this.zoneHolder === 0 || this.zoneHolder === 1) {
+        this.hill[this.zoneHolder]++;
+        const t = this.hillTarget;
+        if (t && this.hill[this.zoneHolder] >= t) { this.endMatch(); return; }
+      }
+    }
+    this.zoneT -= DT;
+    if (this.zoneT <= 0) this.moveZone();
   }
 
   private mkPickup(kind: 'h' | 'w', w: WeaponId, x: number, y: number): Pickup {
@@ -138,7 +190,7 @@ export class World {
       slots: [null, null], cur: 0, fireCd: 0, reloadT: 0, grenades: START_GRENADES, grenadeCd: 0, meleeCd: 0,
       kills: 0, deaths: 0, lastSeq: 0, lastInput: emptyInput(), firedLatch: false, queue: [],
     };
-    if (this.settings.mode === 'tdm') p.team = this.smallerTeam();
+    if (this.teams) p.team = this.smallerTeam();
     this.players.set(pid, p);
     this.rosterDirty = true;
     return p;
@@ -165,6 +217,7 @@ export class World {
   }
 
   teamScores(): [number, number] {
+    if (this.settings.mode === 'koth') return [this.hill[0], this.hill[1]];
     const s: [number, number] = [0, 0];
     for (const p of this.players.values()) if (p.team === 0 || p.team === 1) s[p.team] += p.kills;
     return s;
@@ -248,6 +301,7 @@ export class World {
     this.stepBullets();
     this.stepProjs();
     this.stepPickups();
+    if (this.settings.mode === 'koth' && this.phase === 'playing') this.stepZone();
   }
 
   private stepPlayer(p: Player, inp: PlayerInput) {
@@ -557,7 +611,7 @@ export class World {
     if (v.protT > 0) return;
     const a = this.players.get(attackerId);
     const self = attackerId === v.id;
-    if (!self && a && this.settings.mode === 'tdm' && a.team === v.team && !this.settings.friendlyFire) return;
+    if (!self && a && this.teams && a.team === v.team && !this.settings.friendlyFire) return;
     if (self) amount *= 0.5;
     v.hp -= amount;
     v.sinceDamage = 0;
@@ -576,7 +630,7 @@ export class World {
     const s = v.slots[v.cur];
     if (s) this.dropWeapon(v, s);
     if (a && a !== v) {
-      if (this.settings.mode === 'tdm' && a.team === v.team) a.kills--;
+      if (this.teams && a.team === v.team) a.kills--;
       else a.kills++;
     } else v.kills--;
     this.events.push({ e: 'kill', k: this.tick, a: a ? a.id : v.id, v: v.id, w, hs });
@@ -586,7 +640,7 @@ export class World {
 
   private checkLimit() {
     const lim = this.settings.killLimit;
-    if (lim <= 0) return;
+    if (lim <= 0 || this.settings.mode === 'koth') return;
     if (this.settings.mode === 'tdm') {
       const ts = this.teamScores();
       if (ts[0] >= lim || ts[1] >= lim) this.endMatch();
@@ -598,7 +652,7 @@ export class World {
   endMatch() {
     if (this.phase === 'ended') return;
     this.phase = 'ended';
-    if (this.settings.mode === 'tdm') {
+    if (this.teams) {
       const [a, b] = this.teamScores();
       this.winner = a === b ? 'Draw' : a > b ? 'Red team wins' : 'Blue team wins';
     } else {
@@ -628,7 +682,8 @@ export class World {
     const R = this.projs.map((pr) => [pr.id, pr.type, Math.round(pr.x), Math.round(pr.y), Math.round(Math.atan2(pr.vy, pr.vx) * 100)]);
     const K: number[][] = [];
     for (const pk of this.pickups) if (pk.active) K.push([pk.id, pk.kind === 'h' ? 0 : weaponIndex(pk.w) + 1, Math.round(pk.x), Math.round(pk.y)]);
-    return { t: 's', k: this.tick, tl: Math.ceil(this.timeLeft), ph: this.phase === 'playing' ? 0 : 1, P, R, K, ts: this.teamScores() };
+    return { t: 's', k: this.tick, tl: Math.ceil(this.timeLeft), ph: this.phase === 'playing' ? 0 : 1, P, R, K, ts: this.teamScores(),
+      ...(this.zone ? { z: [Math.round(this.zone.x), Math.round(this.zone.y), this.zone.r, this.zoneHolder, Math.ceil(this.zoneT)] as [number, number, number, number, number] } : {}) };
   }
 
   snapshotMe(pid: number): SnapMe | undefined {

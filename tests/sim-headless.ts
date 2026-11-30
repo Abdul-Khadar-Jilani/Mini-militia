@@ -7,7 +7,7 @@ import { TICK_RATE } from '../src/sim/constants.ts';
 
 let failed = false;
 for (const def of MAP_DEFS) {
-  for (const mode of ['ffa', 'tdm'] as const) {
+  for (const mode of ['ffa', 'tdm', 'koth'] as const) {
     const w = new World({ ...DEFAULT_SETTINGS, map: def.id, mode, killLimit: 0, timeLimit: 0 });
     const diffs = ['easy', 'medium', 'hard'] as const;
     for (let i = 0; i < 6; i++) w.addPlayer(BOT_NAMES[i], 0xffffff, new BotBrain(diffs[i % 3]));
@@ -33,6 +33,10 @@ for (const def of MAP_DEFS) {
     console.log(`${def.id.padEnd(8)} ${mode}  deaths=${kills} shots=${shots} cells-visited per bot=${cover.join(',')} ` +
       [...w.players.values()].map((p) => `${p.name}:${p.kills}/${p.deaths}`).join(' '));
     if (kills < 10) { console.error('Too little combat on', def.id); failed = true; }
+    if (mode === 'koth') {
+      console.log(`         hill points red/blue = ${w.hill.join('/')}`);
+      if (w.hill[0] + w.hill[1] < 20) { console.error('Bots do not take the hill on', def.id); failed = true; }
+    }
   }
 }
 process.exit(failed ? 1 : 0);

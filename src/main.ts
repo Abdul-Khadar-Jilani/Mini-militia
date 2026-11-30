@@ -12,6 +12,7 @@ import { renderControlSettings, renderHostSettings } from './ui/settingsForm.ts'
 import { $, esc, h, toast } from './ui/dom.ts';
 import { setVolume, sfx, unlockAudio } from './audio.ts';
 import { MAP_DEFS } from './sim/maps.ts';
+import { MODE_NAMES } from './sim/types.ts';
 import { initPwa, installHelpHtml } from './pwa.ts';
 import { hostInvite, joinFlow, type PairingHandle } from './ui/pairing.ts';
 import { wsHostAcceptor, wsJoin, lanServerAvailable, lanInfo, listGames, type HostAcceptor, type GameMeta } from './net/ws.ts';
@@ -234,7 +235,7 @@ class App {
     const s = isHost ? this.host!.settings : this.client?.settings;
     const mapName = MAP_DEFS.find((m) => m.id === s?.map)?.name ?? '';
     el.innerHTML = `
-      <div class="lobby-info">${s ? `${s.mode === 'tdm' ? 'Team deathmatch' : 'Free-for-all'} · ${esc(mapName)} · ${s.timeLimit ? s.timeLimit + ' min' : 'no time limit'} · ${s.killLimit ? s.killLimit + ' kills' : 'no kill limit'} · ${s.bots} bots (${s.botDifficulty})` : 'Connecting…'}</div>
+      <div class="lobby-info">${s ? `${MODE_NAMES[s.mode]} · ${esc(mapName)} · ${s.timeLimit ? s.timeLimit + ' min' : 'no time limit'} · ${s.killLimit ? (s.mode === 'koth' ? s.killLimit * 5 + ' points' : s.killLimit + ' kills') : 'no score limit'} · ${s.bots} bots (${s.botDifficulty})` : 'Connecting…'}</div>
       <ul class="plist">${players.map((pl) => `<li><i class="sw" style="background:${colorHex(pl.color)}"></i>${esc(pl.name)}${pl.host ? ' <small>(host)</small>' : ''}${pl.id === this.client?.pid ? ' <small>(you)</small>' : ''}${isHost && !pl.host ? ` <button class="kick" data-k="${pl.id}">✕</button>` : ''}</li>`).join('')}</ul>
       ${isHost ? `<p class="note">${players.length}/${s?.maxPlayers ?? 6} players.${this.lan ? ` Your game <b>${esc(this.meta().name)}</b>${room.password ? ' 🔒' : ''} is listed. Friends open the address below, tap <b>Join game</b> and pick it.` : ''}</p>` : `<p class="note">Waiting for the host to start the match…</p>`}
     `;
@@ -319,7 +320,7 @@ class App {
           list.innerHTML = games.length ? games.map((g) => `
             <li><button class="game" data-id="${g.id}" data-locked="${g.locked ? 1 : 0}" data-name="${esc(g.name)}" ${g.players >= g.max ? 'disabled' : ''}>
               <b>${esc(g.name)}${g.locked ? ' 🔒' : ''}</b>
-              <span>Host: ${esc(g.host)} · ${g.mode === 'tdm' ? 'Team DM' : 'Free-for-all'} · ${esc(g.map)}</span>
+              <span>Host: ${esc(g.host)} · ${MODE_NAMES[g.mode] ?? g.mode} · ${esc(g.map)}</span>
               <span class="gp">${g.players}/${g.max}${g.playing ? ' · in match' : ' · in lobby'}</span>
             </button></li>`).join('') : '<li class="note">No games yet. Ask a friend to tap <b>Host game</b> → <b>Open lobby</b>.</li>';
           list.querySelectorAll<HTMLElement>('.game').forEach((b) => b.onclick = () => { sfx.click(); void join(Number(b.dataset.id), b.dataset.locked === '1', b.dataset.name ?? ''); });
@@ -381,7 +382,7 @@ class App {
         list.innerHTML = games.map((g) => `
           <li><button class="game" data-code="${esc(g.code)}" ${g.players >= g.max ? 'disabled' : ''}>
             <b>${esc(g.name)}${g.locked ? ' 🔒' : ''}</b>
-            <span>Host: ${esc(g.host)} · ${g.mode === 'tdm' ? 'Team DM' : 'Free-for-all'} · ${esc(g.map)}</span>
+            <span>Host: ${esc(g.host)} · ${MODE_NAMES[g.mode] ?? g.mode} · ${esc(g.map)}</span>
             <span class="gp">${g.players}/${g.max}${g.playing ? ' · in match' : ' · in lobby'}</span>
           </button></li>`).join('');
         list.querySelectorAll<HTMLElement>('.game').forEach((b) => b.onclick = () => { sfx.click(); void go(b.dataset.code!); });
