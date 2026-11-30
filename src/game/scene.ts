@@ -89,6 +89,7 @@ export class GameScene extends Phaser.Scene {
   private blood!: Phaser.GameObjects.Particles.ParticleEmitter;
   private hills!: Phaser.GameObjects.TileSprite;
   private aimLine!: Phaser.GameObjects.Graphics;
+  private reticleOn = false;
   private camX = 0;
   private camY = 0;
   private zoomF = 1;
@@ -146,7 +147,7 @@ export class GameScene extends Phaser.Scene {
     this.ctx.hud.setMap(this.map);
     this.ctx.client.onevent = (e, own) => this.onEvent(e, own);
     this.fpsEl = document.querySelector('.fps');
-    this.events.once('shutdown', () => { this.ctx.client.onevent = null; sfx.jet(false); });
+    this.events.once('shutdown', () => { this.ctx.client.onevent = null; sfx.jet(false); document.body.classList.remove('reticle'); });
   }
 
   private mouseAim = (): number | null => {
@@ -276,16 +277,30 @@ export class GameScene extends Phaser.Scene {
     // sniper laser
     this.aimLine.clear();
     const me = c.me;
+    // hide the system cursor only while our reticle is drawn under it
+    const reticle = !!(local && me && me.alive && this.ctx.input.mouse.seen);
+    if (reticle !== this.reticleOn) { this.reticleOn = reticle; document.body.classList.toggle('reticle', reticle); }
     if (local && me && me.alive) {
       const sl = me.s[me.cur];
       {
         const a = this.ctx.input.aim;
         const sy0 = local.y - (local.m.crouch ? PH_CROUCH : PH) * 0.68;
-        const rx = local.x + Math.cos(a) * 110, ry = sy0 + Math.sin(a) * 110;
-        this.aimLine.lineStyle(2, 0xffffff, 0.7);
-        this.aimLine.strokeCircle(rx, ry, 7);
-        this.aimLine.lineBetween(rx - 11, ry, rx - 4, ry); this.aimLine.lineBetween(rx + 4, ry, rx + 11, ry);
-        this.aimLine.lineBetween(rx, ry - 11, rx, ry - 4); this.aimLine.lineBetween(rx, ry + 4, rx, ry + 11);
+        // with a mouse the reticle sits under the pointer (the system cursor is hidden in-game);
+        // on touch it floats a fixed distance out along the aim
+        let rx = local.x + Math.cos(a) * 110, ry = sy0 + Math.sin(a) * 110;
+        const ms = this.ctx.input.mouse;
+        if (ms.seen) {
+          const rs = this.ctx.renderScale();
+          const wp = this.cameras.main.getWorldPoint(ms.x * rs, ms.y * rs);
+          rx = wp.x; ry = wp.y;
+        }
+        // dark outline under a white core so it reads on every sky and wall
+        for (const [w, col, al] of [[4.5, 0x000000, 0.55], [2, 0xffffff, 0.95]] as const) {
+          this.aimLine.lineStyle(w, col, al);
+          this.aimLine.strokeCircle(rx, ry, 7);
+          this.aimLine.lineBetween(rx - 11, ry, rx - 4, ry); this.aimLine.lineBetween(rx + 4, ry, rx + 11, ry);
+          this.aimLine.lineBetween(rx, ry - 11, rx, ry - 4); this.aimLine.lineBetween(rx, ry + 4, rx, ry + 11);
+        }
         if (this.hitMarkT > 0) {
           const k = 6 + (0.18 - this.hitMarkT) * 40;
           this.aimLine.lineStyle(3, this.hitMarkHs ? 0xffd23c : 0xffffff, Math.min(1, this.hitMarkT / 0.1));
@@ -300,8 +315,12 @@ export class GameScene extends Phaser.Scene {
         const x1 = local.x + Math.cos(a) * len, y1 = sy + Math.sin(a) * len;
         const t = segmentWallT(this.map, local.x, sy, x1, y1);
         const f = t < 0 ? 1 : t;
-        this.aimLine.lineStyle(1.5, 0xff3030, 0.45);
-        this.aimLine.lineBetween(local.x + Math.cos(a) * 30, sy + Math.sin(a) * 30, local.x + (x1 - local.x) * f, sy + (y1 - sy) * f);
+        const ax = local.x + Math.cos(a) * 30, ay = sy + Math.sin(a) * 30, bx = local.x + (x1 - local.x) * f, by = sy + (y1 - sy) * f;
+        // dark outline + per-map colour so the line never blends into the background
+        this.aimLine.lineStyle(4, 0x000000, 0.5);
+        this.aimLine.lineBetween(ax, ay, bx, by);
+        this.aimLine.lineStyle(1.75, this.map.theme.aim, 0.95);
+        this.aimLine.lineBetween(ax, ay, bx, by);
       }
     }
   }

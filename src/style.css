@@ -24,6 +24,7 @@ html, body {
 #game { position: fixed; inset: 0; background: linear-gradient(#1b2340, #3b4d80); }
 #game canvas { display: block; }
 body.ingame #game { cursor: crosshair; }
+body.ingame.reticle #game { cursor: none; } /* the in-game reticle replaces the system cursor */
 button { font: inherit; color: inherit; cursor: pointer; touch-action: manipulation; }
 input, textarea { font: inherit; user-select: text; -webkit-user-select: text; touch-action: auto; }
 
