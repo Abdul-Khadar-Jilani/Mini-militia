@@ -209,3 +209,16 @@ summary { cursor: pointer; color: var(--muted); }
 .glist .game span { color: var(--muted); font-size: .85rem; grid-column: 1; }
 .glist .game .gp { grid-column: 2; grid-row: 1 / span 2; align-self: center; color: var(--text); font-weight: 700; }
 .glist .game:disabled { opacity: .45; }
+h3.sub { margin: 12px 0 6px; font-size: .85rem; text-transform: uppercase; letter-spacing: .05em; color: var(--muted); }
+.code-row { display: flex; gap: 8px; }
+.code-row .txt { flex: 1; font-size: 1.3rem; letter-spacing: .3em; text-transform: uppercase; text-align: center; font-weight: 800; }
+.code-row button { border-radius: 10px; padding: 0 20px; border: 1px solid var(--line); }
+.join-status { text-align: center; margin-top: 6px; min-height: 1em; }
+.offline-pair { margin-top: 12px; }
+.offline-pair .pair-host { margin-top: 8px; }
+.share { display: flex; gap: 16px; align-items: center; justify-content: space-between; flex-wrap: wrap; margin-top: 10px; padding: 12px 14px; border-radius: 14px; background: rgba(255,176,59,.08); border: 1px solid rgba(255,176,59,.35); }
+.share-title { color: var(--muted); font-size: .85rem; }
+.share .code { font-size: 2.4rem; font-weight: 900; letter-spacing: .25em; color: var(--accent); line-height: 1.1; user-select: all; -webkit-user-select: all; }
+.share-link { font-size: .8rem; color: var(--muted); word-break: break-all; user-select: all; -webkit-user-select: all; }
+.share-qr { background: #fff; padding: 6px; border-radius: 8px; line-height: 0; }
+.share-qr canvas { width: 130px; height: auto; image-rendering: pixelated; }

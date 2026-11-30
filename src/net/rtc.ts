@@ -98,3 +98,31 @@ export async function answerOffer(code: string): Promise<{ link: RtcLink; code: 
   if (!mini.cands.length) throw new Error('No network address found. Are you connected to WiFi or a hotspot?');
   return { link, code: encodeSignal(mini) };
 }
+
+// ---------------------------------------------------------------- online signaling (full SDP over a relay)
+// With internet we also add public STUN servers: devices on the same network still connect directly,
+// and it helps when local discovery (mDNS) is blocked.
+export const ONLINE_RTC_CONFIG: RTCConfiguration = {
+  iceServers: [{ urls: ['stun:stun.l.google.com:19302', 'stun:stun.cloudflare.com:3478'] }],
+};
+
+export async function createOfferRaw(): Promise<{ link: RtcLink; sdp: string }> {
+  const pc = new RTCPeerConnection(ONLINE_RTC_CONFIG);
+  const link = new RtcLink(pc);
+  await pc.setLocalDescription(await pc.createOffer());
+  await waitIce(pc, 3000);
+  return { link, sdp: pc.localDescription!.sdp };
+}
+
+export async function answerOfferRaw(sdp: string): Promise<{ link: RtcLink; sdp: string }> {
+  const pc = new RTCPeerConnection(ONLINE_RTC_CONFIG);
+  const link = new RtcLink(pc);
+  await pc.setRemoteDescription({ type: 'offer', sdp });
+  await pc.setLocalDescription(await pc.createAnswer());
+  await waitIce(pc, 3000);
+  return { link, sdp: pc.localDescription!.sdp };
+}
+
+export async function acceptAnswerRaw(link: RtcLink, sdp: string) {
+  await link.pc.setRemoteDescription({ type: 'answer', sdp });
+}

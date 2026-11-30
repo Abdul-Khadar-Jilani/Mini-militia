@@ -111,9 +111,10 @@ try {
       await host.waitForSelector('.code-out', { state: 'attached', timeout: 15000 });
       const offer = await host.$eval('.code-out', (t) => t.value);
       await j.click('[data-a=join]');
-      await j.waitForSelector('.code-in', { state: 'attached' });
-      await j.$eval('details', (d) => (d.open = true));
-      await j.fill('.code-in', offer);
+      await j.click('.offline-pair summary');
+      await j.waitForSelector('.pair-host .code-in', { state: 'attached', timeout: 15000 });
+      await j.$eval('.pair-host details', (d) => (d.open = true));
+      await j.fill('.pair-host .code-in', offer);
       await j.click('[data-use]');
       await j.waitForSelector('.code-out', { state: 'attached', timeout: 15000 });
       const answer = await j.$eval('.code-out', (t) => t.value);
@@ -154,6 +155,79 @@ try {
     await host.context().close(); await join2.context().close();
   }
   // ------------------------------------------------------------------ 5. LAN game server (single-file Termux build): game list + passwords
+  // ------------------------------------------------------------------ 4b. online join: code, link and automatic list (local stand-in for the public MQTT brokers)
+  console.log('Online join: code, link, network list');
+  {
+    const { startBroker } = await import('./mqtt-broker.mjs');
+    const broker = await startBroker(1884);
+    const Q = '?brokers=ws://localhost:1884&net=testnet';
+    const mk = async (n, hash = '') => {
+      const c = await browser.newContext({ viewport: { width: 1100, height: 650 } });
+      await c.addInitScript(() => { window.__camCalls = 0; const md = navigator.mediaDevices; if (md) { const g = md.getUserMedia.bind(md); md.getUserMedia = (...a) => { window.__camCalls++; return g(...a); }; } });
+      await c.addInitScript((name) => { if (!localStorage.getItem('js.profile')) localStorage.setItem('js.profile', JSON.stringify({ name, color: 3447003, cid: name + Math.random() })); }, n);
+      const p = await c.newPage(); p.errors = []; p.on('pageerror', (e) => p.errors.push(e.message));
+      await p.goto(URL + Q + hash); // a share link opens as a fresh page
+      return p;
+    };
+    const host = await mk('DeskHost');
+    await host.click('[data-a=host]');
+    await host.fill('#rname', 'Laptop party');
+    await host.fill('#rpw', '');
+    await host.click('[data-a=go]');
+    await host.waitForSelector('[data-testid=join-code]', { timeout: 10000 });
+    const code = (await host.$eval('[data-testid=join-code]', (e) => e.textContent)).trim();
+    check(/^[A-Z0-9]{5}$/.test(code), `host gets a 5-character join code (${code})`);
+    // 1) join by opening the share link
+    const a = await mk('LinkJoiner', `#join=${code}`);
+    await host.waitForFunction(() => document.querySelector('.plist')?.textContent.includes('LinkJoiner'), null, { timeout: 15000 }).then(() => check(true, 'opening the share link joins the game'), () => check(false, 'opening the share link joins the game'));
+    // 2) join from the automatic "games on your network" list
+    const b = await mk('ListJoiner');
+    await b.click('[data-a=join]');
+    await b.waitForSelector('.online-list .game', { timeout: 10000 }).catch(() => {});
+    const listed = await b.$$eval('.online-list .game', (els) => els.map((e) => e.textContent.replace(/\s+/g, ' ').trim()));
+    check(listed.some((t) => t.includes('Laptop party') && t.includes('Host: DeskHost') && t.includes('2/')), 'game appears in the network list with name, host and players: ' + listed.join(' | '));
+    await b.click('.online-list .game');
+    await host.waitForFunction(() => document.querySelector('.plist')?.textContent.includes('ListJoiner'), null, { timeout: 15000 }).then(() => check(true, 'tapping the listed game joins it'), () => check(false, 'tapping the listed game joins it'));
+    check(await a.evaluate(() => window.__camCalls) === 0 && await b.evaluate(() => window.__camCalls) === 0, 'no camera permission requested for code/link/list joining');
+    // 3) locked game joined by typing the code
+    const h2 = await mk('LockHost');
+    await h2.click('[data-a=host]');
+    await h2.fill('#rname', 'Locked one'); await h2.fill('#rpw', 'pw9');
+    await h2.click('[data-a=go]');
+    await h2.waitForSelector('[data-testid=join-code]', { timeout: 10000 });
+    const code2 = (await h2.$eval('[data-testid=join-code]', (e) => e.textContent)).trim();
+    const c = await mk('CodeJoiner');
+    await c.click('[data-a=join]');
+    c.once('dialog', (d) => d.accept('pw9'));
+    await c.fill('.code-input', code2.toLowerCase());
+    await c.click('.code-row button');
+    await h2.waitForFunction(() => document.querySelector('.plist')?.textContent.includes('CodeJoiner'), null, { timeout: 15000 }).then(() => check(true, 'typed code + password joins a locked game'), () => check(false, 'typed code + password joins a locked game'));
+    // match over the online-introduced connection
+    await host.click('[data-a=start]');
+    const ok = await a.waitForFunction(() => window.__app.client?.state === 'playing' && window.__app.client.me?.alive, null, { timeout: 10000 }).then(() => true, () => false);
+    check(ok, 'match runs between code-joined players');
+    // closing the lobby removes it from the list
+    await host.context().close();
+    await sleep(800);
+    const d = await mk('Late');
+    await d.click('[data-a=join]');
+    await sleep(2500);
+    const after = await d.$$eval('.online-list .game', (els) => els.map((e) => e.textContent));
+    check(!after.some((t) => t.includes('Laptop party')) && after.some((t) => t.includes('Locked one')), 'closed games disappear from the list');
+    const errs = [a, b, c, d, h2].flatMap((x) => x.errors);
+    check(errs.length === 0, 'no page errors ' + errs.join('; '));
+    for (const x of [a, b, c, d, h2]) await x.context().close();
+    // no internet: host gets a clear message instead of a code
+    const off = await browser.newContext({ viewport: { width: 1000, height: 600 } });
+    const op = await off.newPage();
+    await op.goto(URL + '?brokers=ws://localhost:1&net=testnet');
+    await op.click('[data-a=host]'); await op.click('[data-a=go]');
+    const offMsg = await op.waitForFunction(() => document.querySelector('.share')?.textContent.includes('No internet'), null, { timeout: 12000 }).then(() => true, () => false);
+    check(offMsg, 'without internet the lobby explains how to invite offline');
+    await off.close();
+    broker.close();
+  }
+
   // Same browser test against the Node server (Termux/laptop) and the Java server used by the Android helper app.
   const javaClasses = process.env.HELPER_CLASSES; // set by `npm run test:helper` after compiling the Java server
   const servers = [['Node single-file server', 'node', ['dist/jetpack-lan.mjs', '3190'], 3190]];

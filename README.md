@@ -19,6 +19,14 @@ All art is drawn in code and all sounds are synthesized with WebAudio.
 - Installable offline app (PWA)
 - LAN multiplayer over WebRTC, paired by scanning QR codes – no server, no internet
 
+## Quick start: join with a code or link (with internet)
+
+1. Host: **Host game** → (optional) game name + 🔒 password → **Open lobby**. You get a 5-letter code, a link and a QR of the link.
+2. Friends on the same WiFi: **Join game** – the game is listed automatically. Or type the code, or open the link.
+3. **Start match**.
+
+The internet is only used to introduce the devices (via free public MQTT relays: the code, game name, host name and a hashed network id are sent there). Game data flows directly between devices on your network. No camera needed.
+
 ## How to play on a hotspot
 
 **Once, with internet (each player):**

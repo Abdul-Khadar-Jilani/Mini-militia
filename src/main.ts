@@ -16,6 +16,7 @@ import { initPwa, installHelpHtml } from './pwa.ts';
 import { hostInvite, joinFlow, type PairingHandle } from './ui/pairing.ts';
 import { wsHostAcceptor, wsJoin, lanServerAvailable, lanInfo, listGames, type HostAcceptor, type GameMeta } from './net/ws.ts';
 import { qrCanvas } from './ui/qr.ts';
+import { LobbyWatcher, OnlineHost, joinByCode, joinLink, normalizeCode } from './net/online.ts';
 
 type Screen = 'menu' | 'setup' | 'lobby' | 'join' | 'controls' | 'install' | 'none';
 
@@ -120,7 +121,7 @@ class App {
   private setup(p: HTMLElement) {
     p.innerHTML = `
       <h2>${this.practice ? 'Practice vs bots' : 'Host a game'}</h2>
-      ${!this.practice && this.lan ? `<div class="form room-form">
+      ${!this.practice ? `<div class="form room-form">
         <div class="field"><label>Game name</label><input class="txt" id="rname" maxlength="32" placeholder="${esc(profile.name)}'s game" value="${esc(room.name)}" autocomplete="off"></div>
         <div class="field"><label>Password (optional) 🔒</label><input class="txt" id="rpw" maxlength="24" placeholder="none" value="${esc(room.password)}" autocomplete="off"></div>
       </div>` : ''}
@@ -164,13 +165,28 @@ class App {
     this.host.addLink(a);
     this.host.onchange = () => { if (this.screen === 'lobby') this.renderLobby(); this.pushMeta(); };
     this.attachClient(b);
+    if (!this.practice) this.host.password = room.password;
+    if (!this.lan && !this.practice) {
+      const host = this.host;
+      this.onlineState = 'connecting';
+      OnlineHost.start(this.meta(), (link) => host.addLink(link)).then((o) => {
+        if (this.host !== host) { o.close(); return; }
+        this.online = o;
+        o.locked = !!room.password;
+        this.onlineState = 'online';
+        if (this.screen === 'lobby') this.renderLobby();
+      }).catch(() => { if (this.host === host) { this.onlineState = 'offline'; if (this.screen === 'lobby') this.renderLobby(); } });
+    }
     if (this.lan && !this.practice) {
-      this.host.password = room.password;
       wsHostAcceptor((link) => this.host?.addLink(link), this.meta()).then((acc) => { this.acceptor = acc; this.pushMeta(); }).catch((e) => toast('Game server: ' + e.message));
     }
   }
 
   acceptor: HostAcceptor | null = null;
+  online: OnlineHost | null = null;
+  onlineState: 'connecting' | 'online' | 'offline' = 'offline';
+  lobbyWatcher: LobbyWatcher | null = null;
+  pendingJoin = '';
 
   meta(): GameMeta {
     const h = this.host;
@@ -182,7 +198,11 @@ class App {
     };
   }
 
-  pushMeta() { if (this.host && this.acceptor) this.acceptor.setMeta(this.meta()); }
+  pushMeta() {
+    if (!this.host) return;
+    this.acceptor?.setMeta(this.meta());
+    if (this.online) { this.online.locked = !!room.password; this.online.setMeta(this.meta()); }
+  }
 
   attachClient(link: Link, pw?: string) {
     const c = new ClientSession(link, { cid: profile.cid, name: profile.name, color: profile.color, pw });
@@ -216,8 +236,33 @@ class App {
     el.innerHTML = `
       <div class="lobby-info">${s ? `${s.mode === 'tdm' ? 'Team deathmatch' : 'Free-for-all'} · ${esc(mapName)} · ${s.timeLimit ? s.timeLimit + ' min' : 'no time limit'} · ${s.killLimit ? s.killLimit + ' kills' : 'no kill limit'} · ${s.bots} bots (${s.botDifficulty})` : 'Connecting…'}</div>
       <ul class="plist">${players.map((pl) => `<li><i class="sw" style="background:${colorHex(pl.color)}"></i>${esc(pl.name)}${pl.host ? ' <small>(host)</small>' : ''}${pl.id === this.client?.pid ? ' <small>(you)</small>' : ''}${isHost && !pl.host ? ` <button class="kick" data-k="${pl.id}">✕</button>` : ''}</li>`).join('')}</ul>
-      ${isHost ? `<p class="note">${players.length}/${s?.maxPlayers ?? 6} players. ${this.lan ? `Your game <b>${esc(this.meta().name)}</b>${room.password ? ' 🔒' : ''} is listed. Friends open the address below, tap <b>Join game</b> and pick it.` : 'Tap <b>Invite player</b> for each friend: they scan your QR code, then you scan theirs.'}</p>` : `<p class="note">Waiting for the host to start the match…</p>`}
+      ${isHost ? `<p class="note">${players.length}/${s?.maxPlayers ?? 6} players.${this.lan ? ` Your game <b>${esc(this.meta().name)}</b>${room.password ? ' 🔒' : ''} is listed. Friends open the address below, tap <b>Join game</b> and pick it.` : ''}</p>` : `<p class="note">Waiting for the host to start the match…</p>`}
     `;
+    if (isHost && !this.lan) {
+      const o = this.online;
+      let card: HTMLElement;
+      if (o && this.onlineState === 'online') {
+        const url = joinLink(o.code);
+        card = h(`<div class="share">
+          <div class="share-l">
+            <div class="share-title">Friends join with this code</div>
+            <div class="code" data-testid="join-code">${o.code}</div>
+            <div class="share-link">${esc(url)}</div>
+            <div class="row-btns" style="justify-content:flex-start;margin-top:6px"><button data-copy>📋 Copy link</button>${'share' in navigator ? '<button data-share>Share…</button>' : ''}</div>
+            <p class="note" style="text-align:left">Same WiFi/network: it also appears automatically in their <b>Join game</b> list${room.password ? ' (🔒 password needed)' : ''}.</p>
+          </div>
+          <div class="share-qr qr"></div>
+        </div>`);
+        card.querySelector('.share-qr')!.appendChild(qrCanvas(url));
+        card.querySelector<HTMLElement>('[data-copy]')!.onclick = async () => { try { await navigator.clipboard.writeText(url); toast('Link copied'); } catch { toast(url, 5000); } };
+        card.querySelector<HTMLElement>('[data-share]')?.addEventListener('click', () => navigator.share?.({ title: 'Join my Jetpack Skirmish game', text: `Code ${o.code}`, url }).catch(() => {}));
+      } else if (this.onlineState === 'connecting') {
+        card = h(`<div class="share"><p class="note">Getting a join code…</p></div>`);
+      } else {
+        card = h(`<div class="share"><p class="note">📴 No internet, so no join code. Use <b>Offline invite (QR)</b>, or the helper app / laptop server for a game list.</p></div>`);
+      }
+      el.appendChild(card);
+    }
     const li = lanInfo();
     if (isHost && this.lan && li) {
       const url = `http://${li.ips[0] ?? location.hostname}:${li.port}`;
@@ -227,7 +272,7 @@ class App {
     }
     el.querySelectorAll<HTMLElement>('.kick').forEach((b) => b.onclick = () => this.host?.kick(Number(b.dataset.k)));
     btns.innerHTML = isHost
-      ? `<button data-a="leave">✕ Close</button><button data-a="settings">⚙ Settings</button>${this.lan ? '' : '<button data-a="invite">➕ Invite player</button>'}<button class="primary" data-a="start">Start match ▶</button>`
+      ? `<button data-a="leave">✕ Close</button><button data-a="settings">⚙ Settings</button>${this.lan ? '' : '<button data-a="invite">📷 Offline invite (QR)</button>'}<button class="primary" data-a="start">Start match ▶</button>`
       : `<button data-a="leave">✕ Leave</button>`;
     btns.querySelectorAll<HTMLElement>('button').forEach((b) => b.onclick = () => {
       sfx.click();
@@ -284,13 +329,69 @@ class App {
       void refresh();
       return;
     }
-    p.innerHTML = `<h2>Join game</h2><p class="note">📶 For a tap-to-join game list, open the address shown in the <b>Jetpack Skirmish Helper</b> app (e.g. http://192.168.43.1:3000) instead. Without the helper, pair with QR codes:</p><div class="pair-host"></div><div class="row-btns"><button data-a="back">← Back</button></div>`;
-    $('[data-a=back]', p).onclick = () => { this.pairing?.close(); this.pairing = null; this.showScreen('menu'); };
-    this.pairing = joinFlow($('.pair-host', p), (link) => {
-      this.pairing = null;
-      this.attachClient(link);
-      this.showScreen('lobby');
-    });
+    p.innerHTML = `<h2>Join game</h2>
+      <h3 class="sub">Games on your network</h3>
+      <ul class="glist online-list"><li class="note">Looking for games…</li></ul>
+      <h3 class="sub">Have a code?</h3>
+      <form class="code-row"><input class="txt code-input" maxlength="7" placeholder="ABCDE" autocomplete="off" autocapitalize="characters" spellcheck="false" aria-label="Join code"><button class="primary" type="submit">Join</button></form>
+      <div class="status join-status"></div>
+      <details class="offline-pair"><summary>📴 No internet? Pair with QR codes</summary><div class="pair-host"></div></details>
+      <p class="note">With the <b>Jetpack Skirmish Helper</b> app or laptop server, open the address it shows instead.</p>
+      <div class="row-btns"><button data-a="back">← Back</button></div>`;
+    const stopAll = () => { this.lobbyWatcher?.stop(); this.lobbyWatcher = null; this.pairing?.close(); this.pairing = null; };
+    $('[data-a=back]', p).onclick = () => { stopAll(); this.showScreen('menu'); };
+    const status = $('.join-status', p);
+    const input = $('.code-input', p) as HTMLInputElement;
+    let busy = false;
+    const go = async (code: string) => {
+      if (busy) return;
+      code = normalizeCode(code);
+      if (code.length !== 5) { status.className = 'status err join-status'; status.textContent = 'Codes have 5 letters/numbers.'; return; }
+      busy = true;
+      status.className = 'status join-status';
+      try {
+        const r = await joinByCode(code, async (name) => prompt(`Password for "${name}"`), (t) => { status.textContent = t; });
+        stopAll();
+        this.attachClient(r.link, r.pw);
+        this.showScreen('lobby');
+      } catch (e) {
+        busy = false;
+        if ((e as Error).message === 'cancelled') { status.textContent = ''; return; }
+        status.className = 'status err join-status';
+        status.textContent = (e as Error).message;
+      }
+    };
+    ($('.code-row', p) as HTMLFormElement).onsubmit = (e) => { e.preventDefault(); void go(input.value); };
+    input.oninput = () => { const v = normalizeCode(input.value); if (v !== input.value) input.value = v; };
+    // offline QR pairing only starts (and asks for the camera) when opened
+    const det = $('.offline-pair', p) as HTMLDetailsElement;
+    det.ontoggle = () => {
+      if (det.open && !this.pairing) {
+        this.pairing = joinFlow($('.pair-host', p), (link) => { stopAll(); this.attachClient(link); this.showScreen('lobby'); });
+      }
+    };
+    // automatic list of games on the same network
+    const list = $('.online-list', p);
+    const w = new LobbyWatcher();
+    this.lobbyWatcher = w;
+    const draw = () => {
+      if (!list.isConnected) return;
+      const games = [...w.games.values()].sort((a, b) => a.name.localeCompare(b.name));
+      if (games.length) {
+        list.innerHTML = games.map((g) => `
+          <li><button class="game" data-code="${esc(g.code)}" ${g.players >= g.max ? 'disabled' : ''}>
+            <b>${esc(g.name)}${g.locked ? ' 🔒' : ''}</b>
+            <span>Host: ${esc(g.host)} · ${g.mode === 'tdm' ? 'Team DM' : 'Free-for-all'} · ${esc(g.map)}</span>
+            <span class="gp">${g.players}/${g.max}${g.playing ? ' · in match' : ' · in lobby'}</span>
+          </button></li>`).join('');
+        list.querySelectorAll<HTMLElement>('.game').forEach((b) => b.onclick = () => { sfx.click(); void go(b.dataset.code!); });
+      } else {
+        list.innerHTML = `<li class="note">${w.status === 'starting' ? 'Looking for games…' : w.status === 'offline' ? '📴 No internet – enter a code or use QR pairing.' : w.status === 'nonet' ? 'Could not detect your network – use a code instead.' : 'No games on your network yet. Ask a friend to tap <b>Host game</b>.'}</li>`;
+      }
+    };
+    w.onchange = draw;
+    void w.start().then(draw);
+    if (this.pendingJoin) { const c = this.pendingJoin; this.pendingJoin = ''; input.value = c; void go(c); }
   }
 
   // ------------------------------------------------------------ game view
@@ -461,6 +562,7 @@ class App {
   }
 
   stopSessions() {
+    this.online?.close(); this.online = null; this.onlineState = 'offline';
     this.pairing?.close(); this.pairing = null;
     this.acceptor?.close(); this.acceptor = null;
     if (this.client) { const c = this.client; this.client = null; c.onstate = null; c.leave(); }
@@ -498,5 +600,16 @@ function toggleFullscreen() {
 }
 
 const app = new App();
+// share links: …/#join=ABCDE (on load, or pasted into an already open tab)
+function joinFromHash() {
+  const m = location.hash.match(/join=([A-Za-z0-9]{5})/);
+  if (!m || app.inGame || app.client) return;
+  history.replaceState(null, '', location.pathname + location.search);
+  app.pendingJoin = normalizeCode(m[1]);
+  app.lobbyWatcher?.stop();
+  app.showScreen('join');
+}
+joinFromHash();
+window.addEventListener('hashchange', joinFromHash);
 (window as any).__app = app; // handy for automated tests
 initPwa();
