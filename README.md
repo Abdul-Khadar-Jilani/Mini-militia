@@ -9,15 +9,17 @@ All art is drawn in code and all sounds are synthesized with WebAudio.
 ## Features
 
 - Jetpack with fuel that recharges on the ground, running, jumping, crouching, one-way platforms
-- 360° aiming · pistol, SMG, shotgun, sniper (with zoom), rocket launcher · grenades · melee
-- Carry 2 weapons, swap, pick up weapons from map spawns; health packs
+- 360° aiming · pistol, SMG, shotgun, sniper (zoom), rockets, flamer, laser · grenades · melee
+- Carry 2 weapons, swap, pick up weapons from map spawns; health packs; power-ups (shield, speed, double damage)
 - Health regen after a delay, respawn timer, spawn protection
-- Free-for-all and Team deathmatch · 3 maps (Sunset Quarry, Sky Towers, Deep Caverns)
-- Bots (easy / medium / hard) for practice and to fill empty slots
-- HUD: health, fuel, ammo, minimap, kill feed, scoreboard, match timer
-- Host settings (saved on the device): mode, map, time limit, kill limit, max players, bots and their skill, allowed weapons, friendly fire, respawn time
-- Installable offline app (PWA)
-- LAN multiplayer over WebRTC, paired by scanning QR codes – no server, no internet
+- Modes: Free-for-all, Team deathmatch, King of the Hill
+- 4 maps: Sunset Quarry, Sky Towers, Deep Caverns, Neon City
+- Bots (easy / medium / hard) with pathfinding, cover grenades, weapon choice and team play
+- Game feel: hit markers, damage numbers, kill streak announcements, debris, dust, low-health heartbeat
+- HUD: health, fuel, ammo, power-ups, minimap, kill feed, scoreboard, match timer; post-match awards
+- Quick play, helmet styles, name + colour, How to play page
+- Join with a 5-letter code, a link, or the automatic list of games on your network (with internet)
+- Offline: installable PWA, QR pairing, or the Android helper app / laptop server game list
 
 ## Quick start: join with a code or link (with internet)
 

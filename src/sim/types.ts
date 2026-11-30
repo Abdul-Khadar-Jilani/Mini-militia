@@ -60,6 +60,8 @@ export interface RosterEntry {
   deaths: number;
   bot: boolean;
   conn: boolean; // connected
+  skin?: number; // helmet style
+  st?: number[]; // stats: [pellets fired, hits, damage dealt, best streak, headshots]
 }
 
 export type GameEvent =

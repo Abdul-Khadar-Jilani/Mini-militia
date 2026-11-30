@@ -17,9 +17,10 @@ import { initPwa, installHelpHtml } from './pwa.ts';
 import { hostInvite, joinFlow, type PairingHandle } from './ui/pairing.ts';
 import { wsHostAcceptor, wsJoin, lanServerAvailable, lanInfo, listGames, type HostAcceptor, type GameMeta } from './net/ws.ts';
 import { qrCanvas } from './ui/qr.ts';
+import { HELMETS, helmetPreview } from './game/helmets.ts';
 import { LobbyWatcher, OnlineHost, joinByCode, joinLink, normalizeCode } from './net/online.ts';
 
-type Screen = 'menu' | 'setup' | 'lobby' | 'join' | 'controls' | 'install' | 'none';
+type Screen = 'menu' | 'setup' | 'lobby' | 'join' | 'controls' | 'install' | 'howto' | 'none';
 
 class App {
   ui = document.getElementById('ui')!;
@@ -73,6 +74,7 @@ class App {
     else if (s === 'setup') this.setup(panel);
     else if (s === 'controls') this.controlsScreen(panel);
     else if (s === 'install') this.installScreen(panel);
+    else if (s === 'howto') this.howtoScreen(panel);
     else if (s === 'lobby') this.lobbyScreen(panel);
     else if (s === 'join') this.joinScreen(panel);
   }
@@ -84,12 +86,15 @@ class App {
         <input id="pname" maxlength="16" value="${esc(profile.name)}" aria-label="Your name" autocomplete="off" spellcheck="false" />
         <div class="swatches">${PLAYER_COLORS.map((c) => `<button class="sw ${c === profile.color ? 'on' : ''}" data-c="${c}" style="background:${colorHex(c)}" aria-label="colour"></button>`).join('')}</div>
       </div>
+      <div class="skins"></div>
+      <button class="big quick" data-a="quick">⚡ Quick play</button>
       <div class="menu-btns">
-        <button class="big" data-a="practice">▶ Practice vs bots</button>
+        <button class="big" data-a="practice">🤖 Practice vs bots</button>
         <button class="big" data-a="host">📡 Host game</button>
         <button class="big" data-a="join">🔗 Join game</button>
       </div>
       <div class="menu-small">
+        <button data-a="howto">❓ How to play</button>
         <button data-a="controls">⚙ Controls & settings</button>
         <button data-a="install">📲 Install / play offline</button>
         <button data-a="fs" class="fsbtn">⛶ Fullscreen</button>
@@ -104,11 +109,25 @@ class App {
       p.querySelectorAll('.sw').forEach((x) => x.classList.toggle('on', x === b));
       sfx.click();
     });
+    const skins = $('.skins', p);
+    const drawSkins = () => {
+      skins.innerHTML = '';
+      HELMETS.forEach((n, i) => {
+        const b = h(`<button class="skin ${i === profile.skin ? 'on' : ''}" title="${n}" aria-label="${n} helmet"></button>`);
+        b.appendChild(helmetPreview(i, colorHex(profile.color)));
+        b.onclick = () => { profile.skin = i; saveProfile(); sfx.click(); drawSkins(); };
+        skins.appendChild(b);
+      });
+    };
+    drawSkins();
+    p.querySelectorAll<HTMLElement>('.sw').forEach((b) => b.addEventListener('click', drawSkins));
     if (!document.fullscreenEnabled && !(document as any).webkitFullscreenEnabled) ($('.fsbtn', p).style.display = 'none');
     p.querySelectorAll<HTMLElement>('button[data-a]').forEach((b) => b.onclick = () => {
       sfx.click();
       const a = b.dataset.a;
-      if (a === 'practice') { this.practice = true; this.showScreen('setup'); }
+      if (a === 'quick') this.quickPlay();
+      else if (a === 'howto') this.showScreen('howto');
+      else if (a === 'practice') { this.practice = true; this.showScreen('setup'); }
       else if (a === 'host') { this.practice = false; this.showScreen('setup'); }
       else if (a === 'join') this.showScreen('join');
       else if (a === 'controls') this.showScreen('controls');
@@ -145,6 +164,35 @@ class App {
       if (this.practice) this.host!.startMatch();
       else this.showScreen('lobby');
     };
+  }
+
+  /** One tap: random map and mode against bots, with the player's saved weapons. */
+  quickPlay() {
+    this.practice = true;
+    const maps = MAP_DEFS.map((m) => m.id);
+    const modes = ['ffa', 'ffa', 'tdm', 'koth'] as const;
+    const s = { ...hostSettings, map: maps[Math.floor(Math.random() * maps.length)], mode: modes[Math.floor(Math.random() * modes.length)], timeLimit: 5, killLimit: 20, bots: 5, maxPlayers: 6 };
+    this.stopSessions();
+    this.host = new HostSession(s);
+    const [a, b] = LoopLink.pair();
+    this.host.addLink(a);
+    this.attachClient(b);
+    this.host.startMatch();
+    toast(`${MODE_NAMES[s.mode]} · ${MAP_DEFS.find((m) => m.id === s.map)!.name}`);
+  }
+
+  private howtoScreen(p: HTMLElement) {
+    p.innerHTML = `<h2>How to play</h2>
+      <div class="howto">
+        <section><h3>Goal</h3><p><b>Free-for-all:</b> most kills wins. <b>Team deathmatch:</b> Red vs Blue kills. <b>King of the Hill:</b> stand in the glowing hill circle; your team scores a point every second you hold it alone. The hill moves every minute – follow the arrow.</p></section>
+        <section><h3>Desktop</h3><p><kbd>A</kbd>/<kbd>D</kbd> run · <kbd>W</kbd>/<kbd>Space</kbd> jetpack (fuel refills on the ground) · <kbd>S</kbd> crouch / drop through platforms · mouse aim · click fire · right-click zoom · <kbd>G</kbd> grenade · <kbd>Q</kbd> swap · <kbd>E</kbd> pick up · <kbd>F</kbd> melee · <kbd>R</kbd> reload · <kbd>Tab</kbd> scores</p></section>
+        <section><h3>Phone</h3><p>Left stick: move; push up to fly, down to crouch. Right stick: aim – push to the edge to fire. Buttons: zoom 🔭, grenade 💣, melee 👊, swap ⇄, reload ⟳. Tap <b>Pick up</b> next to weapons.</p></section>
+        <section><h3>Weapons</h3><p>Pistol (unlimited) · SMG · Shotgun (close) · Sniper (zoom, long) · Rockets (splash) · Flamer (very close, rapid) · Laser (instant beam). Carry two; walk over a gun you already have to take its ammo. Headshots do extra damage.</p></section>
+        <section><h3>Items</h3><p>➕ Health pack (+60 HP, +1 grenade) · 🛡 Shield (absorbs damage) · ⚡ Speed (faster, less fuel use) · 2× Double damage. Health regenerates slowly after a few seconds without damage.</p></section>
+        <section><h3>Playing together</h3><p><b>With internet:</b> Host game → share the 5-letter code or link; on the same WiFi the game also appears in Join game. <b>No internet:</b> pair with QR codes, or run the Helper app / laptop server and open its address.</p></section>
+      </div>
+      <div class="row-btns"><button class="primary" data-a="back">Got it</button></div>`;
+    $('[data-a=back]', p).onclick = () => this.showScreen('menu');
   }
 
   private controlsScreen(p: HTMLElement) {
@@ -206,7 +254,7 @@ class App {
   }
 
   attachClient(link: Link, pw?: string) {
-    const c = new ClientSession(link, { cid: profile.cid, name: profile.name, color: profile.color, pw });
+    const c = new ClientSession(link, { cid: profile.cid, name: profile.name, color: profile.color, pw, skin: profile.skin });
     this.client = c;
     c.onstate = (s) => {
       if (this.client !== c) return;
@@ -539,6 +587,7 @@ class App {
     const isHost = !!this.host;
     const el = this.openOverlay(`
       <h2 class="winner">🏁 ${esc(winner)}</h2>
+      <div class="awards">${awardsHtml(c)}</div>
       <div class="scoreboard-inline">${scoreboardHtml(c)}</div>
       <div class="row-btns">
         ${isHost ? `<button data-a="leave">${this.practice ? 'Main menu' : 'End game'}</button>${this.practice ? '<button data-a="setup">⚙ Settings</button>' : '<button data-a="lobby">Back to lobby</button>'}<button class="primary" data-a="again">Play again ▶</button>` : `<button data-a="leave">Leave</button><span class="note">Waiting for host…</span>`}
@@ -546,7 +595,10 @@ class App {
     el.classList.add('end');
     this.input.enabled = false;
     // the roster may still be in flight; refresh the table shortly
-    setTimeout(() => { const sb = el.querySelector('.scoreboard-inline'); if (sb && this.client === c) sb.innerHTML = scoreboardHtml(c); }, 400);
+    setTimeout(() => {
+      const sb = el.querySelector('.scoreboard-inline');
+      if (sb && this.client === c) { sb.innerHTML = scoreboardHtml(c); el.querySelector('.awards')!.innerHTML = awardsHtml(c); }
+    }, 400);
     el.querySelectorAll<HTMLElement>('button').forEach((b) => b.onclick = () => {
       sfx.click();
       const a = b.dataset.a;
@@ -584,6 +636,28 @@ class App {
     document.body.classList.toggle('touch', isTouchDevice());
     this.onResize();
   }
+}
+
+/** Post-match awards from the roster stats. */
+function awardsHtml(c: ClientSession): string {
+  const rows = [...c.roster.values()].filter((r) => r.st);
+  if (!rows.length) return '';
+  const best = (score: (r: (typeof rows)[number]) => number, min = 0.0001) => {
+    let b: (typeof rows)[number] | null = null, bs = min;
+    for (const r of rows) { const v = score(r); if (v > bs || (v === bs && b === null && v >= min)) { bs = v; b = r; } }
+    return b ? { r: b, v: bs } : null;
+  };
+  const acc = (r: (typeof rows)[number]) => (r.st![0] >= 15 ? r.st![1] / r.st![0] : 0);
+  const cards = [
+    ['🏆', 'Most kills', best((r) => r.kills, 1), (v: number) => `${v} kills`],
+    ['🎯', 'Sharpshooter', best(acc), (v: number) => `${Math.round(v * 100)}% accuracy`],
+    ['🔥', 'Longest streak', best((r) => r.st![3], 2), (v: number) => `${v} in a row`],
+    ['💥', 'Most damage', best((r) => r.st![2], 1), (v: number) => `${v} damage`],
+    ['🧠', 'Headhunter', best((r) => r.st![4], 1), (v: number) => `${v} headshots`],
+  ] as const;
+  const me = c.roster.get(c.pid);
+  const mine = me?.st ? `<div class="mystats">You: <b>${me.kills}</b> kills · <b>${me.deaths}</b> deaths · <b>${me.st[0] ? Math.round((me.st[1] / me.st[0]) * 100) : 0}%</b> accuracy · <b>${me.st[2]}</b> damage · best streak <b>${me.st[3]}</b></div>` : '';
+  return `<div class="award-row">${cards.filter((x) => x[2]).map(([icon, title, w, fmt]) => `<div class="award ${w!.r.id === c.pid ? 'me' : ''}"><div class="ai">${icon}</div><div class="at">${title}</div><div class="an" style="color:${colorHex(w!.r.color)}">${esc(w!.r.name)}</div><div class="av">${fmt(w!.v)}</div></div>`).join('')}</div>${mine}`;
 }
 
 function toggleFullscreen() {

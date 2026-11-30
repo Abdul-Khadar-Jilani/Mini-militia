@@ -4,7 +4,7 @@ import { MAP_DEFS } from './sim/maps.ts';
 
 export const PLAYER_COLORS = [0xe74c3c, 0x3498db, 0x2ecc71, 0xf1c40f, 0x9b59b6, 0xe67e22, 0x1abc9c, 0xff6fb5, 0xecf0f1, 0x8d6e63];
 
-export interface Profile { name: string; color: number; cid: string }
+export interface Profile { name: string; color: number; cid: string; skin: number }
 export interface ControlSettings {
   size: number; // touch control scale 0.7..1.5
   opacity: number; // 0.15..1
@@ -31,7 +31,8 @@ function save(key: string, v: unknown) {
 
 const randomId = () => Math.random().toString(36).slice(2, 10) + Date.now().toString(36).slice(-4);
 
-export const profile: Profile = load('js.profile', { name: 'Player' + Math.floor(Math.random() * 900 + 100), color: PLAYER_COLORS[Math.floor(Math.random() * PLAYER_COLORS.length)], cid: randomId() });
+export const profile: Profile = load('js.profile', { name: 'Player' + Math.floor(Math.random() * 900 + 100), color: PLAYER_COLORS[Math.floor(Math.random() * PLAYER_COLORS.length)], cid: randomId(), skin: 0 });
+if (!(profile.skin >= 0 && profile.skin < 6)) profile.skin = 0;
 export const controls: ControlSettings = load('js.controls', DEFAULT_CONTROLS);
 export const hostSettings: MatchSettings = sanitizeSettings(load('js.host', DEFAULT_SETTINGS));
 // v2 added the flamer and laser: enable them once for people with saved settings

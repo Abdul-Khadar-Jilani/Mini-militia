@@ -42,6 +42,7 @@ class PlayerSprite {
   hpBg: Phaser.GameObjects.Rectangle;
   hp: Phaser.GameObjects.Rectangle;
   weapon = -2;
+  skin = 0;
   phase = 0;
   seen = 0;
   color = -1;
@@ -54,7 +55,7 @@ class PlayerSprite {
     this.pack = s.add.image(-9, -28, 'jetpack');
     this.body = s.add.image(0, -26, 'body');
     this.face = s.add.image(1, -42, 'face');
-    this.helmet = s.add.image(0, -47, 'helmet');
+    this.helmet = s.add.image(0, -41, 'helmet-0').setOrigin(0.5, 21 / 22);
     this.gun = s.add.image(0, -30, 'gun-pistol').setOrigin(6 / 30, 0.5);
     this.bubble = s.add.image(0, -24, 'bubble').setVisible(false);
     this.c = s.add.container(0, 0, [this.flame, this.legL, this.legR, this.pack, this.body, this.face, this.helmet, this.gun, this.bubble]).setDepth(10);
@@ -217,6 +218,8 @@ export class GameScene extends Phaser.Scene {
       const r = c.roster.get(vp.id);
       const color = tdm && r ? TEAM_COLORS[r.team] ?? 0xffffff : r?.color ?? 0xffffff;
       if (sp.color !== color) { sp.color = color; sp.body.setTint(color); sp.helmet.setTint(color); }
+      const skin = r?.skin ?? 0;
+      if (sp.skin !== skin) { sp.skin = skin; sp.helmet.setTexture('helmet-' + skin); }
       const label = r ? r.name : '';
       if (sp.label !== label) { sp.label = label; sp.name.setText(label); }
       if (sp.weapon !== w) {
@@ -231,7 +234,7 @@ export class GameScene extends Phaser.Scene {
       sp.c.setPosition(x, y);
       sp.c.scaleX = facing;
       const dy = crouch ? 12 : 0;
-      sp.body.y = -26 + dy; sp.face.y = -42 + dy; sp.helmet.y = -47 + dy; sp.pack.y = -28 + dy; sp.gun.y = -30 + dy;
+      sp.body.y = -26 + dy; sp.face.y = -42 + dy; sp.helmet.y = -41 + dy; sp.pack.y = -28 + dy; sp.gun.y = -30 + dy;
       sp.flame.y = -10 + dy;
       // legs
       if (ground && Math.abs(vx) > 20) sp.phase += Math.abs(vx) * 0.0009 * this.game.loop.delta;
@@ -502,7 +505,7 @@ export class GameScene extends Phaser.Scene {
         if (sp) {
           this.blood.explode(16, sp.c.x, sp.c.y - 24); this.smoke.explode(4, sp.c.x, sp.c.y - 20);
           const dir = Math.random() < 0.5 ? -1 : 1;
-          this.debris.spawn('helmet', sp.c.x, sp.c.y - 46, dir * (80 + Math.random() * 120), -380, 2.5, sp.color, 1, 0.4);
+          this.debris.spawn(sp.helmet.texture.key, sp.c.x, sp.c.y - 46, dir * (80 + Math.random() * 120), -380, 2.5, sp.color, 1, 0.4);
           if (sp.gun.visible) this.debris.spawn(sp.gun.texture.key, sp.c.x, sp.c.y - 30, -dir * (60 + Math.random() * 100), -260, 2.5, 0xffffff, 0.9, 0.3);
         }
         const now = this.time.now / 1000;

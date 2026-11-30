@@ -41,6 +41,8 @@ export interface Player {
   armor: number;
   speedT: number;
   dmgT: number;
+  skin: number;
+  st: { fired: number; hits: number; dmg: number; streak: number; best: number; hs: number };
 }
 
 export interface Bullet { id: number; x: number; y: number; vx: number; vy: number; life: number; owner: number; w: WeaponId; dmg: number }
@@ -200,6 +202,7 @@ export class World {
       move: newMoveState(0, 0), aim: 0, hp: HP_MAX, alive: false, respawnT: 0.5, protT: 0, sinceDamage: 99,
       slots: [null, null], cur: 0, fireCd: 0, reloadT: 0, grenades: START_GRENADES, grenadeCd: 0, meleeCd: 0,
       kills: 0, deaths: 0, lastSeq: 0, lastInput: emptyInput(), firedLatch: false, queue: [], armor: 0, speedT: 0, dmgT: 0,
+      skin: 0, st: { fired: 0, hits: 0, dmg: 0, streak: 0, best: 0, hs: 0 },
     };
     if (this.teams) p.team = this.smallerTeam();
     this.players.set(pid, p);
@@ -224,7 +227,7 @@ export class World {
   }
 
   roster(): RosterEntry[] {
-    return [...this.players.values()].map((p) => ({ id: p.id, name: p.name, color: p.color, team: p.team, kills: p.kills, deaths: p.deaths, bot: !!p.bot, conn: p.connected }));
+    return [...this.players.values()].map((p) => ({ id: p.id, name: p.name, color: p.color, team: p.team, kills: p.kills, deaths: p.deaths, bot: !!p.bot, conn: p.connected, skin: p.skin, st: [p.st.fired, p.st.hits, Math.round(p.st.dmg), p.st.best, p.st.hs] }));
   }
 
   teamScores(): [number, number] {
@@ -390,6 +393,7 @@ export class World {
   private fire(p: Player, slot: Slot) {
     const d = WEAPONS[slot.w];
     slot.mag--;
+    if (slot.w !== 'rocket') p.st.fired += WEAPONS[slot.w].pellets; else p.st.fired++;
     p.fireCd = 1 / d.rate;
     p.protT = 0;
     const sh = shoulder(p);
@@ -640,6 +644,11 @@ export class World {
     const total = amount;
     if (v.armor > 0) { const ab = Math.min(v.armor, amount * 0.8); v.armor -= ab; amount -= ab; }
     v.hp -= amount;
+    if (a && !self && (!this.teams || a.team !== v.team)) {
+      a.st.dmg += Math.min(total, v.hp + amount);
+      if (w !== 'grenade' && w !== 'melee') a.st.hits++;
+      if (hs) a.st.hs++;
+    }
     v.sinceDamage = 0;
     v.move.vx += kx;
     v.move.vy += ky;
@@ -653,6 +662,8 @@ export class World {
     v.alive = false;
     v.respawnT = this.settings.respawnTime;
     v.deaths++;
+    v.st.streak = 0;
+    if (a && a !== v && (!this.teams || a.team !== v.team)) { a.st.streak++; a.st.best = Math.max(a.st.best, a.st.streak); }
     const s = v.slots[v.cur];
     if (s) this.dropWeapon(v, s);
     if (a && a !== v) {

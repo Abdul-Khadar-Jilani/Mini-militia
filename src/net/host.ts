@@ -4,7 +4,7 @@ import type { MatchSettings, PlayerInput } from '../sim/types.ts';
 import { MAX_PLAYERS, PROTOCOL_VERSION } from '../sim/constants.ts';
 import type { Link } from './transport.ts';
 
-export interface LobbyPlayer { id: number; name: string; color: number; cid: string; host: boolean }
+export interface LobbyPlayer { id: number; name: string; color: number; cid: string; host: boolean; skin: number }
 
 interface Peer {
   link: Link;
@@ -56,7 +56,8 @@ export class HostSession {
     };
   }
 
-  private handleHello(link: Link, msg: { cid: string; name: string; color: number; pw?: string }): Peer | null {
+  private handleHello(link: Link, msg: { cid: string; name: string; color: number; pw?: string; skin?: number }): Peer | null {
+    const skin = Math.max(0, Math.min(5, Number(msg.skin) | 0));
     if (this.password && link.kind !== 'loop' && String(msg.pw ?? '') !== this.password) {
       link.send(JSON.stringify({ t: 'err', msg: 'Wrong password.' }), true);
       setTimeout(() => link.close(), 300);
@@ -76,10 +77,10 @@ export class HostSession {
         setTimeout(() => link.close(), 500);
         return null;
       }
-      lp = { id: this.nextPid++, name, color, cid, host: link.kind === 'loop' };
+      lp = { id: this.nextPid++, name, color, cid, host: link.kind === 'loop', skin };
       this.lobby.push(lp);
     } else {
-      lp.name = name; lp.color = color;
+      lp.name = name; lp.color = color; lp.skin = skin;
     }
     this.disconnected.delete(lp.id);
     const peer: Peer = { link, pid: lp.id, cid, lastHeard: performance.now() };
@@ -88,6 +89,7 @@ export class HostSession {
     if (this.phase === 'playing' && this.world) {
       let p = this.world.players.get(lp.id);
       if (!p) { p = this.world.addPlayer(name, color, null, lp.id); this.fitBots(); }
+      p.skin = skin;
       p.connected = true; p.name = name; p.color = color;
       p.queue.length = 0;
       p.lastSeq = 0;
@@ -153,6 +155,7 @@ export class HostSession {
     const w = new World(this.settings);
     for (const lp of this.lobby) {
       const p = w.addPlayer(lp.name, lp.color, null, lp.id);
+      p.skin = lp.skin;
       p.connected = this.peers.some((x) => x.pid === lp.id);
     }
     this.world = w;
@@ -185,6 +188,7 @@ export class HostSession {
       const used = new Set(bots.map((b) => b.name));
       const name = BOT_NAMES.find((n) => !used.has(n + ' (bot)')) ?? 'Bot';
       const b = w.addPlayer(name + ' (bot)', BOT_COLORS[i % BOT_COLORS.length], new BotBrain(this.settings.botDifficulty));
+      b.skin = (i * 2 + 1) % 6;
       bots.push(b);
     }
     while (bots.length > want) {

@@ -1,6 +1,7 @@
 import Phaser from 'phaser';
 import type { GameMap } from '../sim/maps.ts';
 import { TILE } from '../sim/constants.ts';
+import { HELMETS, drawHelmet } from './helmets.ts';
 
 const hex = (c: number, a = 1) => `rgba(${(c >> 16) & 255},${(c >> 8) & 255},${c & 255},${a})`;
 const shade = (c: number, f: number) => {
@@ -45,11 +46,7 @@ export function makeTextures(scene: Phaser.Scene) {
     g.fillStyle = '#8fe3ff'; rr(g, 12, 7, 6, 3, 1.5); g.fill();
   });
   // helmet (white, tinted)
-  canvasTex(scene, 'helmet', 22, 12, (g) => {
-    g.fillStyle = '#fff'; g.beginPath(); g.arc(11, 11, 10, Math.PI, 0); g.closePath(); g.fill();
-    g.strokeStyle = 'rgba(0,0,0,0.55)'; g.lineWidth = 2; g.stroke();
-    g.fillStyle = 'rgba(255,255,255,0.6)'; g.fillRect(4, 4, 5, 2);
-  });
+  for (let i = 0; i < HELMETS.length; i++) canvasTex(scene, 'helmet-' + i, 30, 22, (g) => drawHelmet(g, i));
   canvasTex(scene, 'leg', 8, 16, (g) => {
     g.fillStyle = '#2b2f3a'; rr(g, 1, 0, 6, 14, 3); g.fill();
     g.fillStyle = '#111'; rr(g, 0, 11, 8, 5, 2); g.fill();

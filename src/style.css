@@ -231,3 +231,21 @@ h3.sub { margin: 12px 0 6px; font-size: .85rem; text-transform: uppercase; lette
 .announce.small b { font-size: clamp(16px, 3vw, 24px); color: #ffd23c; }
 .hillinfo { font-size: 12px; }
 .pw { background: rgba(0,0,0,.45); border-radius: 6px; padding: 2px 6px; color: var(--c); border: 1px solid var(--c); }
+.skins { display: flex; gap: 6px; justify-content: center; flex-wrap: wrap; margin-bottom: 10px; }
+.skin { width: 44px; height: 44px; padding: 0; border-radius: 10px; background: rgba(255,255,255,.06); border: 1px solid var(--line); line-height: 0; }
+.skin canvas { width: 40px; height: 40px; }
+.skin.on { outline: 2px solid var(--accent); background: rgba(255,176,59,.15); }
+button.quick { width: 100%; margin-bottom: 10px; background: linear-gradient(#ffbf55, #f0901c); color: #2a1600; border-color: #ffcf7a; font-size: 1.2rem; }
+.howto { display: grid; gap: 10px 18px; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); }
+.howto h3 { margin: 0 0 4px; color: var(--accent); font-size: 1rem; }
+.howto p { margin: 0; line-height: 1.5; font-size: .92rem; }
+.award-row { display: flex; gap: 8px; flex-wrap: wrap; justify-content: center; margin-bottom: 10px; }
+.award { background: rgba(255,255,255,.06); border: 1px solid var(--line); border-radius: 12px; padding: 8px 10px; min-width: 110px; text-align: center; }
+.award.me { border-color: var(--accent); background: rgba(255,176,59,.12); }
+.award .ai { font-size: 1.5rem; }
+.award .at { font-size: .72rem; color: var(--muted); text-transform: uppercase; letter-spacing: .05em; }
+.award .an { font-weight: 800; }
+.award .av { font-size: .8rem; }
+.mystats { text-align: center; color: var(--muted); font-size: .9rem; margin-bottom: 8px; }
+.mystats b { color: var(--text); }
+@media (max-height: 430px) { .skins { margin-bottom: 6px; } .skin { width: 36px; height: 36px; } .skin canvas { width: 32px; height: 32px; } button.quick { padding: 9px; margin-bottom: 6px; } }
