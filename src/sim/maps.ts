@@ -8,7 +8,7 @@ export const T_PLAT = 2; // one-way platform
 export interface MapDef {
   id: string;
   name: string;
-  theme: { sky: [number, number]; rock: number; rockDark: number; top: number; plat: number; hills: number };
+  theme: { sky: [number, number]; rock: number; rockDark: number; top: number; plat: number; hills: number; /** colour of the scope/aim line, picked to stand out against this sky */ aim: number };
   /** left half of the map; mirrored to build the right half */
   half: string[];
 }
@@ -34,7 +34,7 @@ export const MAP_DEFS: MapDef[] = [
   {
     id: 'quarry',
     name: 'Sunset Quarry',
-    theme: { sky: [0x2a3a6e, 0xf0a070], rock: 0x7a5a48, rockDark: 0x523a30, top: 0x8bc34a, plat: 0xc9a36b, hills: 0x4a4070 },
+    theme: { sky: [0x2a3a6e, 0xf0a070], rock: 0x7a5a48, rockDark: 0x523a30, top: 0x8bc34a, plat: 0xc9a36b, hills: 0x4a4070, aim: 0x00e5ff },
     half: [
       '........................................',
       '........................................',
@@ -74,7 +74,7 @@ export const MAP_DEFS: MapDef[] = [
   {
     id: 'towers',
     name: 'Sky Towers',
-    theme: { sky: [0x103050, 0x60b0e0], rock: 0x5a6a80, rockDark: 0x3a4658, top: 0x9ad0ff, plat: 0xd0d8e0, hills: 0x284868 },
+    theme: { sky: [0x103050, 0x60b0e0], rock: 0x5a6a80, rockDark: 0x3a4658, top: 0x9ad0ff, plat: 0xd0d8e0, hills: 0x284868, aim: 0xff3355 },
     half: [
       '..................................',
       '..................................',
@@ -118,7 +118,7 @@ export const MAP_DEFS: MapDef[] = [
   {
     id: 'caves',
     name: 'Deep Caverns',
-    theme: { sky: [0x1a1020, 0x503050], rock: 0x6a4a6a, rockDark: 0x402a40, top: 0xc070e0, plat: 0xa08070, hills: 0x2a1830 },
+    theme: { sky: [0x1a1020, 0x503050], rock: 0x6a4a6a, rockDark: 0x402a40, top: 0xc070e0, plat: 0xa08070, hills: 0x2a1830, aim: 0x7dff6a },
     half: [
       '......................................',
       '..W.........................H.........',
@@ -157,7 +157,7 @@ export const MAP_DEFS: MapDef[] = [
   {
     id: 'neon',
     name: 'Neon City',
-    theme: { sky: [0x0b1030, 0x3a1d5c], rock: 0x3d4458, rockDark: 0x262b3a, top: 0x39e6ff, plat: 0xff4fd8, hills: 0x1a1440 },
+    theme: { sky: [0x0b1030, 0x3a1d5c], rock: 0x3d4458, rockDark: 0x262b3a, top: 0x39e6ff, plat: 0xff4fd8, hills: 0x1a1440, aim: 0xffe14d },
     half: [
       '........................................',
       '........................................',
@@ -190,6 +190,43 @@ export const MAP_DEFS: MapDef[] = [
       '##########......#...............#.......',
       '#########.....H.#...............#...W...',
       '########################################',
+    ],
+  },
+  {
+    id: 'outpost',
+    name: 'Hilltop Outpost',
+    theme: { sky: [0x3f6f9e, 0xcfe3ea], rock: 0x8a7656, rockDark: 0x5e4e38, top: 0x7aa83c, plat: 0x9a8060, hills: 0x4f6a48, aim: 0xff2a2a },
+    half: [
+      '......................................',
+      '......................................',
+      '..............W.......................',
+      '.............####.....................',
+      '......................................',
+      '....S.................................',
+      '..###..###............................',
+      '..#......#.......................#####',
+      '..#......#......H................#....',
+      '..#..........#######.............#....',
+      '.H....................................',
+      '##..........................S.......W.',
+      '........................##############',
+      '..#.W....#..............#....#........',
+      '..###..###..............#....#........',
+      '..#......#....S.........#....#........',
+      '..#......#..######................W...',
+      '..#......#..................###...####',
+      '..#...................................',
+      '....................#####.............',
+      '........................#.............',
+      '........................#.............',
+      '..#......#..............#.H........S..',
+      '..#....S.#..........##########..######',
+      '####...###..........##########..######',
+      '####...##########..###########..######',
+      '####..................................',
+      '####........S............W............',
+      '######################################',
+      '######################################',
     ],
   },
 ];
